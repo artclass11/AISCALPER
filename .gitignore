@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+.pytest_cache/
+
+# Local secrets and environment files
+.env
+.env.*
+!.env.example
+
+# Temporary encrypted-state writes
+trading/state/*.tmp
+
+# Editor and OS noise
+.DS_Store
+Thumbs.db
+.vscode/
