@@ -211,7 +211,24 @@ def reconcile_trades(
                 except BrokerError:
                     stop = None
 
+            if stop and stop.get("status") in {"pending_cancel", "pending_replace", "filled"}:
+                LOG.error(
+                    "Trailing stop for %s is %s while position is still visible; holding new entries.",
+                    symbol, stop.get("status"),
+                )
+                safe_to_enter = False
+                continue
             if stop and stop.get("status") in OPEN_ORDER_STATES:
+                expected_side = "sell" if trade["side"] == "long" else "buy"
+                valid_stop = (
+                    stop.get("type") == "trailing_stop"
+                    and stop.get("side") == expected_side
+                    and abs(number(stop.get("trail_percent")) - TRAIL_PERCENT) < 1e-6
+                )
+                if valid_stop:
+                    continue
+                LOG.error("Existing stop for %s does not match expected protection; halting entries.", symbol)
+                safe_to_enter = False
                 continue
 
             LOG.warning("No active protective stop for %s; re-establishing paper protection.", symbol)
