@@ -44,10 +44,7 @@ Open **Repository → Settings → Secrets and variables → Actions → New rep
 | APCA_API_KEY_ID | Alpaca **paper** API key |
 | APCA_API_SECRET_KEY | Alpaca **paper** API secret |
 | AISCALPER_STATE_KEY | Fernet encryption key for persistent state |
-| X_API_KEY | X developer app API key (optional) |
-| X_API_SECRET | X developer app API secret (optional) |
-| X_ACCESS_TOKEN | X user access token for the account that will publish (optional) |
-| X_ACCESS_TOKEN_SECRET | X user access token secret (optional) |
+| BUFFER_API_KEY | Buffer account API key for posting to your connected X channel (optional) |
 
 Generate an encryption key locally with:
 
@@ -57,13 +54,21 @@ Store the output as AISCALPER_STATE_KEY. Keep a secure backup of this key; witho
 
 Use credentials created for Alpaca's **paper** account. This workflow does not use or require live-trading credentials.
 
-## X trade reports
+## Buffer X trade reports
 
-When the X credentials are present, AISCALPER creates one X post after a trade is fully closed and Alpaca confirms the exit fill. The post includes ticker, direction, entry and exit, gross realized P/L, catalyst headline, and VWAP/trend/volume confirmation. It is explicitly labelled as paper trading. Open positions are not announced with a fabricated realized P/L; reporting waits until the close.
+When a trade is fully closed and Alpaca confirms the exit fill, AISCALPER creates one text post through Buffer for the connected X channel **amorder11**. Buffer adds it to the channel's next available queue slot and publishes automatically. It is not sent directly to the X API.
 
-The X adapter uses the official X API. X's published pricing currently lists USD 0.015 for a post without a URL and USD 0.20 for a post containing a URL. AISCALPER intentionally omits URLs to avoid the higher URL-post price. Check the X Developer Console for current charges and available credits before enabling X credentials.
+The post includes ticker, direction, verified entry and exit, gross realized P/L, catalyst headline, impact score, and VWAP/trend/volume confirmation. It is explicitly labelled as paper trading. Open positions are not announced with a fabricated realized P/L; reporting waits until the close.
 
-If X credentials are absent, trade reports remain queued in encrypted state. Authentication/content rejections are marked blocked; ambiguous timeouts are marked for reconciliation rather than blindly reposted.
+To enable publishing:
+
+1. In Buffer, open **Settings → API** and create an API key.
+2. Add it to this GitHub repository as the Actions secret `BUFFER_API_KEY`.
+3. Keep the connected X channel `amorder11` active and its posting queue unpaused.
+
+The Buffer API key is account-level and can access the organizations and channels available to that Buffer account. Keep it private and store it only in GitHub Actions Secrets. Do not add X developer API credentials; this integration does not use them.
+
+If the Buffer key is absent, reports remain waiting in the encrypted ledger. A confirmed Buffer response stores the Buffer post ID and scheduled time. An ambiguous timeout is marked for reconciliation rather than blindly retried, to avoid duplicate posts. A queued post is not considered published until Buffer marks it sent.
 
 ## Local validation
 
@@ -81,13 +86,13 @@ Do not commit a local .env file or API credentials.
 
 ## Runtime state and audit
 
-trading/state/trades.enc is encrypted with Fernet and committed by the workflow after each run. It stores open trade references, verified fills, processed news event IDs, P/L and X-post reconciliation status. The key stays in GitHub Actions Secrets, not in this public repository.
+trading/state/trades.enc is encrypted with Fernet and committed by the workflow after each run. It stores open trade references, verified fills, processed news event IDs, P/L and Buffer-post reconciliation status. The key stays in GitHub Actions Secrets, not in this public repository.
 
 Logs and state distinguish:
 - submitted entry orders from filled positions;
 - active trailing stops from rejected/missing protection;
 - realized P/L from unverified or manually closed positions;
-- X posts confirmed by a successful API response from posts that need reconciliation.
+- Buffer posts accepted into the queue from posts that need reconciliation.
 
 A manual close or unexpected order state is not silently treated as a successful bot exit. Reconcile it before relying on its P/L report.
 
