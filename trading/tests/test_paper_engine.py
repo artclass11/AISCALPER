@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import os
 import unittest
 from datetime import datetime, timezone
+from unittest.mock import Mock, patch
+
+import requests
 
 from aiscalper.engine import trade_pnl
 from aiscalper.news import high_impact_candidates, score_article
 from aiscalper.signals import size_position
-from aiscalper.social import build_trade_tweet
+from aiscalper.social import build_trade_tweet, post_buffer_trade
 
 
 def article(source: str, url: str, headline: str, published: str) -> dict:
@@ -112,6 +116,80 @@ class RiskAndReportingTests(unittest.TestCase):
         self.assertIn("\n", tweet)
         self.assertIn("paper account only", tweet.lower())
         self.assertLessEqual(len(tweet), 280)
+
+
+
+
+class BufferPublishingTests(unittest.TestCase):
+    def closed_trade(self) -> dict:
+        return {
+            "symbol": "ACME",
+            "side": "long",
+            "entry_price": 100.0,
+            "exit_price": 110.0,
+            "realized_pnl": 100.0,
+            "realized_pnl_pct": 10.0,
+            "headline": "Acme quarterly earnings beat analyst estimates",
+            "impact_score": 9,
+            "impact_category": "earnings",
+        }
+
+    @patch.dict(os.environ, {"BUFFER_API_KEY": "buffer-test-key"})
+    @patch("aiscalper.social.requests.post")
+    def test_creates_automatic_buffer_queue_post_for_configured_x_channel(self, mocked_post) -> None:
+        response = Mock()
+        response.status_code = 200
+        response.json.return_value = {
+            "data": {"createPost": {"post": {
+                "id": "buffer-post-123",
+                "status": "buffer",
+                "dueAt": "2026-11-30T08:17:00+05:30",
+            }}}
+        }
+        mocked_post.return_value = response
+
+        status, post_id, due_at = post_buffer_trade(self.closed_trade())
+
+        self.assertEqual(status, "queued_in_buffer")
+        self.assertEqual(post_id, "buffer-post-123")
+        self.assertEqual(due_at, "2026-11-30T08:17:00+05:30")
+        args, kwargs = mocked_post.call_args
+        self.assertEqual(args[0], "https://api.buffer.com")
+        self.assertEqual(kwargs["headers"]["Authorization"], "Bearer buffer-test-key")
+        post_input = kwargs["json"]["variables"]["input"]
+        self.assertEqual(post_input["channelId"], "6b0be0dc8541f09ecbe183a2")
+        self.assertEqual(post_input["schedulingType"], "automatic")
+        self.assertEqual(post_input["mode"], "addToQueue")
+        self.assertIn("AISCALPER PAPER", post_input["text"])
+
+    @patch.dict(os.environ, {}, clear=True)
+    def test_missing_buffer_key_keeps_report_waiting(self) -> None:
+        status, post_id, due_at = post_buffer_trade(self.closed_trade())
+        self.assertEqual(status, "waiting_for_buffer_credentials")
+        self.assertIsNone(post_id)
+        self.assertIsNone(due_at)
+
+    @patch.dict(os.environ, {"BUFFER_API_KEY": "buffer-test-key"})
+    @patch("aiscalper.social.requests.post", side_effect=requests.Timeout("timed out"))
+    def test_ambiguous_timeout_requires_reconciliation_not_retry(self, mocked_post) -> None:
+        status, post_id, due_at = post_buffer_trade(self.closed_trade())
+        self.assertEqual(status, "reconciliation_required")
+        self.assertIsNone(post_id)
+        self.assertIsNone(due_at)
+
+    @patch.dict(os.environ, {"BUFFER_API_KEY": "buffer-test-key"})
+    @patch("aiscalper.social.requests.post")
+    def test_explicit_buffer_mutation_error_is_blocked(self, mocked_post) -> None:
+        response = Mock()
+        response.status_code = 200
+        response.json.return_value = {
+            "data": {"createPost": {"message": "Channel posting limit reached"}}
+        }
+        mocked_post.return_value = response
+        status, post_id, due_at = post_buffer_trade(self.closed_trade())
+        self.assertEqual(status, "blocked")
+        self.assertIsNone(post_id)
+        self.assertIsNone(due_at)
 
 
 if __name__ == "__main__":
