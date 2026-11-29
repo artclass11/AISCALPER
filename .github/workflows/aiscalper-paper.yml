@@ -74,6 +74,11 @@ jobs:
           LOG_LEVEL: "INFO"
         shell: bash
         run: |
+          if [[ -z "${APCA_API_KEY_ID:-}" || -z "${APCA_API_SECRET_KEY:-}" || -z "${AISCALPER_STATE_KEY:-}" ]]; then
+            echo "::notice::AISCALPER is not configured yet. Add the Alpaca PAPER credentials and AISCALPER_STATE_KEY in repository Actions Secrets. No orders were sent."
+            exit 0
+          fi
+
           set +e
           PYTHONPATH=trading python -m aiscalper.engine
           bot_status=$?
