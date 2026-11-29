@@ -29,10 +29,10 @@ def build_trade_tweet(trade: dict[str, Any]) -> str:
     )
     footer = "Paper account only. Not investment advice."
     logic = f"Logic {score}/10: {category} | {headline}; VWAP/trend/volume confirmed."
-    fixed = "\\n".join((header, entry_exit, pnl_line, footer))
+    fixed = "\n".join((header, entry_exit, pnl_line, footer))
     available_logic_chars = max(0, 280 - len(fixed) - 3)
     logic = logic[:available_logic_chars]
-    text = "\\n".join((header, entry_exit, pnl_line, logic, footer))
+    text = "\n".join((header, entry_exit, pnl_line, logic, footer))
     return text
 
 
