@@ -95,7 +95,7 @@ class RiskAndReportingTests(unittest.TestCase):
             "headline": "Acme quarterly earnings beat analyst estimates",
         }
         tweet = build_trade_tweet(trade)
-        self.assertIn("Realized P/L", tweet)
+        self.assertIn("Gross P/L (pre-fees)", tweet)
         self.assertIn("earnings beat", tweet)
         self.assertIn("paper trading only", tweet.lower())
         self.assertLessEqual(len(tweet), 280)
