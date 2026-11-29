@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-import requests
+from cryptography.fernet import Fernet, InvalidToken
 
 from .broker import AlpacaPaperClient, BrokerError
 from .config import (
@@ -49,7 +49,18 @@ def make_client_order_id(prefix: str, trade_id: str) -> str:
     return (prefix + trade_id)[:48]
 
 
+def state_cipher() -> Fernet:
+    key = os.getenv("AISCALPER_STATE_KEY", "").strip()
+    if not key:
+        raise EngineError("Missing AISCALPER_STATE_KEY; configure encrypted state before trading.")
+    try:
+        return Fernet(key.encode())
+    except ValueError as exc:
+        raise EngineError("AISCALPER_STATE_KEY is not a valid Fernet key.") from exc
+
+
 def load_state() -> dict[str, Any]:
+    cipher = state_cipher()
     if not STATE_PATH.exists():
         return {
             "schema_version": 1,
@@ -57,7 +68,11 @@ def load_state() -> dict[str, Any]:
             "closed_trades": [],
             "processed_events": [],
         }
-    state = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+    try:
+        plaintext = cipher.decrypt(STATE_PATH.read_bytes()).decode("utf-8")
+        state = json.loads(plaintext)
+    except (InvalidToken, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise EngineError("Encrypted trade ledger cannot be authenticated; refusing to trade.") from exc
     if state.get("schema_version") != 1:
         raise EngineError("Unknown state schema; refusing to overwrite the ledger.")
     for key in ("active_trades", "closed_trades", "processed_events"):
@@ -67,9 +82,11 @@ def load_state() -> dict[str, Any]:
 
 
 def save_state(state: dict[str, Any]) -> None:
+    cipher = state_cipher()
     STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
     temp = STATE_PATH.with_suffix(".tmp")
-    temp.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    payload = json.dumps(state, indent=2, sort_keys=True).encode("utf-8")
+    temp.write_bytes(cipher.encrypt(payload))
     temp.replace(STATE_PATH)
 
 
@@ -220,7 +237,7 @@ def reconcile_trades(
             continue
 
         # No position remains: only a fully confirmed close fill can be reported.
-        close_id = trade.get("stop_order_id") or trade.get("emergency_order_id")
+        close_id = trade.get("emergency_order_id") or trade.get("stop_order_id")
         if not close_id:
             trade["close_status"] = "reconciliation_required"
             safe_to_enter = False
