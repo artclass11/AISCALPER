@@ -25,6 +25,6 @@ ENTRY_BUFFER_FRACTION = 0.001
 
 ENTRY_FILL_WAIT_SECONDS = 30
 ENTRY_POLL_SECONDS = 5
-STATE_PATH = Path(os.getenv("AISCALPER_STATE_PATH", "trading/state/trades.json"))
+STATE_PATH = Path(os.getenv("AISCALPER_STATE_PATH", "trading/state/trades.enc"))
 
 X_POSTS_URL = "https://api.x.com/2/tweets"
