@@ -27,4 +27,5 @@ ENTRY_FILL_WAIT_SECONDS = 30
 ENTRY_POLL_SECONDS = 5
 STATE_PATH = Path(os.getenv("AISCALPER_STATE_PATH", "trading/state/trades.enc"))
 
-X_POSTS_URL = "https://api.x.com/2/tweets"
+BUFFER_API_URL = "https://api.buffer.com"
+BUFFER_X_CHANNEL_ID = "6b0be0dc8541f09ecbe183a2"  # Buffer channel: amorder11 (X/Twitter)
