@@ -65,11 +65,8 @@ jobs:
           APCA_API_KEY_ID: ${{ secrets.APCA_API_KEY_ID }}
           APCA_API_SECRET_KEY: ${{ secrets.APCA_API_SECRET_KEY }}
           AISCALPER_STATE_KEY: ${{ secrets.AISCALPER_STATE_KEY }}
-          X_API_KEY: ${{ secrets.X_API_KEY }}
-          X_API_SECRET: ${{ secrets.X_API_SECRET }}
-          X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
-          X_ACCESS_TOKEN_SECRET: ${{ secrets.X_ACCESS_TOKEN_SECRET }}
-          X_TRADE_POSTS_ENABLED: "true"
+          BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
+          BUFFER_TRADE_POSTS_ENABLED: "true"
           AISCALPER_STATE_PATH: "trading/state/trades.enc"
           LOG_LEVEL: "INFO"
         shell: bash
