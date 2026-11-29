@@ -17,21 +17,23 @@ def build_trade_tweet(trade: dict[str, Any]) -> str:
     pct = float(trade["realized_pnl_pct"])
     sign = "+" if pnl >= 0 else "-"
     headline = " ".join(str(trade.get("headline", "Verified high-impact news catalyst")).split())
-    headline = headline[:34].rstrip()
+    category = " ".join(str(trade.get("impact_category", "news catalyst")).replace("_", " ").split())
+    score = int(float(trade.get("impact_score", 0)))
     direction = str(trade["side"]).upper()
-    lines = [
-        f"AISCALPER PAPER | {trade['symbol']} {direction} CLOSED",
-        "Entry {:.2f} -> Exit {:.2f} USD".format(
-            float(trade["entry_price"]), float(trade["exit_price"])
-        ),
-        "Gross P/L (pre-fees): {}{:.2f} USD ({:+.2f}%)".format(
-            "+" if pnl >= 0 else "-", abs(pnl), pct
-        ),
-        f"Logic: {headline}; price/VWAP/trend/volume confirmed.",
-        "Paper account only. Not investment advice.",
-    ]
-    text = "\n".join(lines)
-    return text[:280]
+    header = f"AISCALPER PAPER | {trade['symbol']} {direction} CLOSED"
+    entry_exit = "Entry {:.2f} -> Exit {:.2f} USD".format(
+        float(trade["entry_price"]), float(trade["exit_price"])
+    )
+    pnl_line = "Gross P/L (pre-fees): {}{:.2f} USD ({:+.2f}%)".format(
+        sign, abs(pnl), pct
+    )
+    footer = "Paper account only. Not investment advice."
+    logic = f"Logic {score}/10: {category} | {headline}; VWAP/trend/volume confirmed."
+    fixed = "\\n".join((header, entry_exit, pnl_line, footer))
+    available_logic_chars = max(0, 280 - len(fixed) - 3)
+    logic = logic[:available_logic_chars]
+    text = "\\n".join((header, entry_exit, pnl_line, logic, footer))
+    return text
 
 
 def post_x_trade(trade: dict[str, Any]) -> tuple[str, str | None]:
