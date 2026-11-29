@@ -123,12 +123,8 @@ def reputable_news_domain(url: str) -> bool:
 
 
 def event_direction(text: str, category: str) -> str | None:
-    # M&A is directionally ambiguous unless the headline states a premium or a failed deal.
+    # Buyer and target react differently; skip M&A until ticker roles are parsed.
     if category == "merger_acquisition":
-        if re.search(r"\b(to be acquired at a premium|deal at a premium)\b", text, re.I):
-            return "long"
-        if re.search(r"\b(deal terminated|deal collapses)\b", text, re.I):
-            return "short"
         return None
     positive, negative = bool(POSITIVE.search(text)), bool(NEGATIVE.search(text))
     if positive == negative:
@@ -147,7 +143,7 @@ def score_article(article: dict[str, Any], now: datetime | None = None) -> dict[
     title = clean_html(str(article.get("headline", "")))
     summary = clean_html(str(article.get("summary", "")))
     content = clean_html(str(article.get("content", "")))
-    text = " ".join((title, summary, content))
+    text = " ".join((title, summary))
     if not title or not article.get("symbols"):
         return None
 
