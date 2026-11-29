@@ -287,7 +287,7 @@ def reconcile_trades(
             "closed_at": exit_order.get("filled_at") or datetime.now(timezone.utc).isoformat(),
             "realized_pnl": round(pnl, 2),
             "realized_pnl_pct": round(pct, 2),
-            "tweet_status": "waiting_for_x_credentials",
+            "buffer_status": "waiting_for_buffer_credentials",
         })
         state["active_trades"].remove(trade)
         LOG.info(
