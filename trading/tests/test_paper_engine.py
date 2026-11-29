@@ -56,6 +56,15 @@ class NewsTests(unittest.TestCase):
         )
         self.assertIsNone(score_article(row, self.now))
 
+    def test_merger_headlines_are_skipped_without_ticker_role_mapping(self) -> None:
+        row = article(
+            "Reuters",
+            "https://www.reuters.com/markets/acme-deal",
+            "Acme agrees to be acquired in a definitive merger agreement",
+            self.published,
+        )
+        self.assertIsNone(score_article(row, self.now))
+
     def test_stale_news_is_rejected(self) -> None:
         stale = (self.now.replace(microsecond=0)).timestamp() - 26 * 60 * 60
         old = datetime.fromtimestamp(stale, timezone.utc).isoformat()
