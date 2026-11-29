@@ -17,18 +17,18 @@ def build_trade_tweet(trade: dict[str, Any]) -> str:
     pct = float(trade["realized_pnl_pct"])
     sign = "+" if pnl >= 0 else "-"
     headline = " ".join(str(trade.get("headline", "Verified high-impact news catalyst")).split())
-    headline = headline[:48].rstrip()
+    headline = headline[:34].rstrip()
     direction = str(trade["side"]).upper()
     lines = [
-        f"AISCALPER PAPER TRADE CLOSED | {trade['symbol']} {direction}",
-        "Entry USD {:.2f} -> Exit USD {:.2f}".format(
+        f"AISCALPER PAPER | {trade['symbol']} {direction} CLOSED",
+        "Entry {:.2f} -> Exit {:.2f} USD".format(
             float(trade["entry_price"]), float(trade["exit_price"])
         ),
-        "Realized P/L: {}USD {:.2f} ({:+.2f}%)".format(
-            sign, abs(pnl), pct
+        "Gross P/L (pre-fees): {}{:.2f} USD ({:+.2f}%)".format(
+            "+" if pnl >= 0 else "-", abs(pnl), pct
         ),
-        f"Logic: {headline}; VWAP, trend and volume confirmed.",
-        "Simulated Alpaca account only. Not investment advice.",
+        f"Logic: {headline}; price/VWAP/trend/volume confirmed.",
+        "Paper account only. Not investment advice.",
     ]
     text = "\n".join(lines)
     return text[:280]
