@@ -97,7 +97,7 @@ class RiskAndReportingTests(unittest.TestCase):
         tweet = build_trade_tweet(trade)
         self.assertIn("Gross P/L (pre-fees)", tweet)
         self.assertIn("earnings beat", tweet)
-        self.assertIn("paper trading only", tweet.lower())
+        self.assertIn("paper account only", tweet.lower())
         self.assertLessEqual(len(tweet), 280)
 
 
