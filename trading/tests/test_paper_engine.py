@@ -109,7 +109,7 @@ class RiskAndReportingTests(unittest.TestCase):
         self.assertIn("Gross P/L (pre-fees)", tweet)
         self.assertIn("earnings beat", tweet)
         self.assertIn("Logic 9/10: earnings", tweet)
-        self.assertIn("\\n", tweet)
+        self.assertIn("\n", tweet)
         self.assertIn("paper account only", tweet.lower())
         self.assertLessEqual(len(tweet), 280)
 
