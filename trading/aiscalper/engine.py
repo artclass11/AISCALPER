@@ -220,14 +220,19 @@ def reconcile_trades(
                 continue
             if stop and stop.get("status") in OPEN_ORDER_STATES:
                 expected_side = "sell" if trade["side"] == "long" else "buy"
+                stop_qty = number(stop.get("qty"))
+                stop_filled_qty = number(stop.get("filled_qty"))
+                remaining_stop_qty = max(0.0, stop_qty - stop_filled_qty)
+                quantity_matches = abs(remaining_stop_qty - qty_now) <= max(1e-6, qty_now * 1e-6)
                 valid_stop = (
                     stop.get("type") == "trailing_stop"
                     and stop.get("side") == expected_side
                     and abs(number(stop.get("trail_percent")) - TRAIL_PERCENT) < 1e-6
+                    and quantity_matches
                 )
                 if valid_stop:
                     continue
-                LOG.error("Existing stop for %s does not match expected protection; halting entries.", symbol)
+                LOG.error("Existing stop for %s does not match position protection; halting entries.", symbol)
                 safe_to_enter = False
                 continue
 
