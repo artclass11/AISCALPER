@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from .broker import AlpacaPaperClient
 from .config import (
@@ -37,6 +38,11 @@ def technical_confirmation(
     client: AlpacaPaperClient, symbol: str, direction: str
 ) -> dict[str, Any] | None:
     now = datetime.now(timezone.utc)
+    ny_now = now.astimezone(ZoneInfo("America/New_York"))
+    session_open = ny_now.replace(hour=9, minute=30, second=0, microsecond=0)
+    if ny_now < session_open:
+        return None
+    session_open_utc = session_open.astimezone(timezone.utc)
     quote = client.quote(symbol)
     bid, ask = number(quote.get("bp")), number(quote.get("ap"))
     quote_time = parse_time(quote.get("t"))
@@ -50,7 +56,8 @@ def technical_confirmation(
     if spread > MAX_SPREAD_FRACTION or mid < MIN_PRICE:
         return None
 
-    minute_bars = client.bars(symbol, "1Min", now - timedelta(minutes=35), 30)
+    # Compute VWAP from the start of the current regular session, not a short rolling window.
+    minute_bars = client.bars(symbol, "1Min", session_open_utc, 1000)
     daily_bars = client.bars(symbol, "1Day", now - timedelta(days=35), 30)
     if len(minute_bars) < 10 or len(daily_bars) < 10:
         return None
