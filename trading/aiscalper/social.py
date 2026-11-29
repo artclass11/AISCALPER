@@ -64,8 +64,9 @@ def post_x_trade(trade: dict[str, Any]) -> tuple[str, str | None]:
         LOG.exception("X post timed out; mark for manual reconciliation.")
         return "reconciliation_required", None
     except requests.RequestException:
-        LOG.exception("X connection failed before a confirmed response.")
-        return "retryable_error", None
+        # A transport error can happen after X accepted the post. Never retry blindly.
+        LOG.exception("X transport error; manual reconciliation is required to avoid duplicate posts.")
+        return "reconciliation_required", None
 
     if response.status_code == 201:
         try:
@@ -76,9 +77,12 @@ def post_x_trade(trade: dict[str, Any]) -> tuple[str, str | None]:
             return "reconciliation_required", None
         return "posted", str(post_id)
 
-    if response.status_code == 429 or response.status_code >= 500:
-        LOG.warning("X temporarily unavailable (HTTP %s).", response.status_code)
+    if response.status_code == 429:
+        LOG.warning("X rate limited the post (HTTP 429); retry can be attempted later.")
         return "retryable_error", None
+    if response.status_code >= 500:
+        LOG.error("X server error (HTTP %s); reconcile manually before retrying.", response.status_code)
+        return "reconciliation_required", None
 
     # Auth, permission, billing and content rejections do not create a post.
     LOG.error("X refused post (HTTP %s): %s", response.status_code, response.text[:300])
