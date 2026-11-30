@@ -220,6 +220,16 @@ def _publish_pending(
 def publish_pending_closed_trades(state: dict[str, Any]) -> None:
     if os.getenv("BUFFER_TRADE_POSTS_ENABLED", "true").lower() != "true":
         return
+    # Preserve the earlier ledger's posting markers so an already-queued trade
+    # is not re-posted after this reporting refactor.
+    for trade in state["closed_trades"]:
+        if trade.get("buffer_status") is None:
+            legacy_status = trade.get("tweet_status")
+            trade["buffer_status"] = (
+                "waiting_for_buffer_credentials"
+                if legacy_status == "waiting_for_x_credentials"
+                else legacy_status or "waiting_for_buffer_credentials"
+            )
     _publish_pending(state["closed_trades"], post_buffer_trade, "buffer")
 
 
