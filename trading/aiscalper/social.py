@@ -54,13 +54,31 @@ def build_trade_tweet(trade: dict[str, Any]) -> str:
     pnl_line = "Gross P/L (pre-fees): {} ({:+.2f}%)".format(
         _signed_money(pnl), pct
     )
+    balance_fields = []
+    for label, key in (
+        ("Equity", "paper_equity_at_exit"),
+        ("Cash", "paper_cash_at_exit"),
+        ("BP", "paper_buying_power_at_exit"),
+    ):
+        value = trade.get(key)
+        if value is not None:
+            balance_fields.append(f"{label} ${float(value):,.0f}")
+    balance_line = " | ".join(balance_fields)
     footer = "Paper account only. Not investment advice."
     logic = f"Logic {score}/10: {category} | {headline}; VWAP/trend/volume confirmed."
     separator = chr(10)
-    fixed = separator.join((header, entry_exit, pnl_line, footer))
-    available_logic_chars = max(0, 280 - len(fixed) - 3)
+    fixed_lines = [header, entry_exit, pnl_line]
+    if balance_line:
+        fixed_lines.append(balance_line)
+    fixed_lines.append(footer)
+    fixed = separator.join(fixed_lines)
+    available_logic_chars = max(0, 280 - len(fixed) - 4)
     logic = logic[:available_logic_chars]
-    return separator.join((header, entry_exit, pnl_line, logic, footer))
+    result_lines = [header, entry_exit, pnl_line]
+    if balance_line:
+        result_lines.append(balance_line)
+    result_lines.extend((logic, footer))
+    return separator.join(result_lines)
 
 
 def build_daily_tweet(report: dict[str, Any]) -> str:
