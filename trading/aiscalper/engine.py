@@ -8,6 +8,7 @@ import os
 import sys
 import time
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +22,9 @@ from .config import (
     ENTRY_PREFIX,
     MAX_CONCURRENT_POSITIONS,
     MAX_DAILY_ENTRIES,
+    TARGET_DAILY_ENTRIES,
+    DAILY_REPORT_AFTER_HOUR_NY,
+    DAILY_REPORT_AFTER_MINUTE_NY,
     MIN_IMPACT_SCORE,
     STATE_PATH,
     STOP_PREFIX,
@@ -28,10 +32,11 @@ from .config import (
 )
 from .news import high_impact_candidates
 from .signals import number, parse_time, size_position, technical_confirmation
-from .social import publish_pending_closed_trades
+from .social import publish_pending_closed_trades, publish_pending_daily_reports
 from .config import RISK_FRACTION, MAX_POSITION_NOTIONAL
 
 LOG = logging.getLogger("aiscalper")
+NY = ZoneInfo("America/New_York")
 OPEN_ORDER_STATES = {
     "new", "accepted", "pending_new", "partially_filled",
     "accepted_for_bidding", "pending_review", "held",
@@ -67,6 +72,7 @@ def load_state() -> dict[str, Any]:
             "active_trades": [],
             "closed_trades": [],
             "processed_events": [],
+            "daily_reports": [],
         }
     try:
         plaintext = cipher.decrypt(STATE_PATH.read_bytes()).decode("utf-8")
@@ -75,7 +81,8 @@ def load_state() -> dict[str, Any]:
         raise EngineError("Encrypted trade ledger cannot be authenticated; refusing to trade.") from exc
     if state.get("schema_version") != 1:
         raise EngineError("Unknown state schema; refusing to overwrite the ledger.")
-    for key in ("active_trades", "closed_trades", "processed_events"):
+    state.setdefault("daily_reports", [])  # Backward-compatible upgrade from ledger schema v1.
+    for key in ("active_trades", "closed_trades", "processed_events", "daily_reports"):
         if not isinstance(state.get(key), list):
             raise EngineError(f"Invalid state file: {key} must be a list.")
     return state
@@ -177,6 +184,7 @@ def reconcile_trades(
     client: AlpacaPaperClient,
     state: dict[str, Any],
     positions: list[dict[str, Any]],
+    account: dict[str, Any] | None = None,
 ) -> bool:
     """Verify every active position has a live stop; return False on unsafe conditions."""
     position_map = {p["symbol"]: p for p in positions}
@@ -287,6 +295,9 @@ def reconcile_trades(
             "closed_at": exit_order.get("filled_at") or datetime.now(timezone.utc).isoformat(),
             "realized_pnl": round(pnl, 2),
             "realized_pnl_pct": round(pct, 2),
+            "paper_equity_at_exit": round(number(account.get("equity")), 2) if account else None,
+            "paper_cash_at_exit": round(number(account.get("cash")), 2) if account else None,
+            "paper_buying_power_at_exit": round(number(account.get("buying_power")), 2) if account else None,
             "buffer_status": "waiting_for_buffer_credentials",
         })
         state["active_trades"].remove(trade)
@@ -404,6 +415,69 @@ def enter_trade(
     return True
 
 
+
+def record_daily_report(
+    account: dict[str, Any],
+    positions: list[dict[str, Any]],
+    state: dict[str, Any],
+    now: datetime | None = None,
+) -> bool:
+    """Snapshot one verified daily paper-account report after the US cash session."""
+    now = now or datetime.now(timezone.utc)
+    now_ny = now.astimezone(NY)
+    if (now_ny.hour, now_ny.minute) < (
+        DAILY_REPORT_AFTER_HOUR_NY, DAILY_REPORT_AFTER_MINUTE_NY
+    ):
+        return False
+
+    report_date = now_ny.date().isoformat()
+    if any(row.get("report_date") == report_date for row in state["daily_reports"]):
+        return False
+
+    closed_today = []
+    for trade in state["closed_trades"]:
+        closed_at = parse_time(trade.get("closed_at"))
+        if closed_at and closed_at.astimezone(NY).date().isoformat() == report_date:
+            closed_today.append(trade)
+
+    entries_today = []
+    for trade in [*state["active_trades"], *state["closed_trades"]]:
+        entered_at = parse_time(trade.get("entry_filled_at"))
+        if entered_at and entered_at.astimezone(NY).date().isoformat() == report_date:
+            entries_today.append(trade)
+
+    realized = sum(number(trade.get("realized_pnl")) for trade in closed_today)
+    wins = sum(1 for trade in closed_today if number(trade.get("realized_pnl")) > 0)
+    losses = sum(1 for trade in closed_today if number(trade.get("realized_pnl")) < 0)
+    unrealized = sum(number(position.get("unrealized_pl")) for position in positions)
+    report = {
+        "report_date": report_date,
+        "generated_at": now.astimezone(timezone.utc).isoformat(),
+        "equity": round(number(account.get("equity")), 2),
+        "cash": round(number(account.get("cash")), 2),
+        "buying_power": round(number(account.get("buying_power")), 2),
+        "realized_pnl": round(realized, 2),
+        "unrealized_pnl": round(unrealized, 2),
+        "closed_trades": len(closed_today),
+        "wins": wins,
+        "losses": losses,
+        "filled_entries": len(entries_today),
+        "open_positions": len(positions),
+        "target_entries": TARGET_DAILY_ENTRIES,
+        "max_entries": MAX_DAILY_ENTRIES,
+        "buffer_status": "waiting_for_buffer_credentials",
+    }
+    state["daily_reports"].append(report)
+    state["daily_reports"] = state["daily_reports"][-120:]
+    LOG.info(
+        "Recorded %s paper journal: equity=%.2f cash=%.2f buying_power=%.2f "
+        "closed=%d gross_realized_pnl=%.2f open=%d.",
+        report_date, report["equity"], report["cash"], report["buying_power"],
+        len(closed_today), realized, len(positions),
+    )
+    return True
+
+
 def run() -> int:
     logging.basicConfig(
         level=os.getenv("LOG_LEVEL", "INFO").upper(),
@@ -418,12 +492,21 @@ def run() -> int:
         account = client.account()
         clock = client.clock()
         positions = client.positions()
-        safe_to_enter = reconcile_trades(client, state, positions)
+        safe_to_enter = reconcile_trades(client, state, positions, account)
         publish_pending_closed_trades(state)
 
         if not clock.get("is_open"):
+            if record_daily_report(account, positions, state):
+                LOG.info(
+                    "Daily entry target=%s, hard cap=%s. No minimum trade quota is enforced.",
+                    TARGET_DAILY_ENTRIES, MAX_DAILY_ENTRIES,
+                )
+            publish_pending_daily_reports(state)
             LOG.info("US market closed. No orders will be queued. Next open: %s", clock.get("next_open"))
             return 0
+
+        # Retry an already-recorded daily summary when Buffer had a retryable failure.
+        publish_pending_daily_reports(state)
         if not safe_to_enter:
             LOG.critical("An existing position needs reconciliation. No new entries this run.")
             return 1

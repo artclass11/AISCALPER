@@ -88,7 +88,7 @@ jobs:
           print("Required secrets present; encrypted-state key format validated.")
           PY
           if [[ -z "${BUFFER_API_KEY:-}" ]]; then
-            echo "::warning::BUFFER_API_KEY is missing. Trading can run, but closed-trade X reports through Buffer are disabled for this cycle."
+            echo "::warning::BUFFER_API_KEY is missing. Trading can run, but closed-trade and daily X reports through Buffer are disabled for this cycle."
           else
             echo "Buffer reporting credential detected."
           fi
@@ -99,6 +99,7 @@ jobs:
           AISCALPER_STATE_KEY: ${{ secrets.AISCALPER_STATE_KEY }}
           BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
           BUFFER_TRADE_POSTS_ENABLED: ${{ secrets.BUFFER_API_KEY != '' }}
+          BUFFER_DAILY_REPORTS_ENABLED: ${{ secrets.BUFFER_API_KEY != '' }}
           AISCALPER_STATE_PATH: "trading/state/trades.enc"
           LOG_LEVEL: "INFO"
         shell: bash
