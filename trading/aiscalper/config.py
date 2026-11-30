@@ -10,11 +10,14 @@ ENTRY_PREFIX = BOT_PREFIX + "entry-"
 STOP_PREFIX = BOT_PREFIX + "stop-"
 EMERGENCY_PREFIX = BOT_PREFIX + "emergency-"
 
-MAX_DAILY_ENTRIES = 4
-MAX_CONCURRENT_POSITIONS = 4
+# 4 entries/day is a research target, never a quota. The bot may take zero trades
+# when the high-impact-news and market-confirmation gates do not pass.
+TARGET_DAILY_ENTRIES = 4
+MAX_DAILY_ENTRIES = 10
+MAX_CONCURRENT_POSITIONS = 6
 MAX_POSITION_NOTIONAL = 2_000.0
 TRAIL_PERCENT = 3.0
-RISK_FRACTION = 0.001  # At most 0.10% equity risk at the configured trail distance.
+RISK_FRACTION = 0.001  # At most 0.10% equity risk per position at the configured trail distance.
 MAX_NEWS_AGE_HOURS = 24
 MIN_IMPACT_SCORE = 8
 
@@ -29,3 +32,5 @@ STATE_PATH = Path(os.getenv("AISCALPER_STATE_PATH", "trading/state/trades.enc"))
 
 BUFFER_API_URL = "https://api.buffer.com"
 BUFFER_X_CHANNEL_ID = "6b0be0dc8541f09ecbe183a2"  # Buffer channel: amorder11 (X/Twitter)
+DAILY_REPORT_AFTER_HOUR_NY = 16
+DAILY_REPORT_AFTER_MINUTE_NY = 5
