@@ -184,6 +184,7 @@ def reconcile_trades(
     client: AlpacaPaperClient,
     state: dict[str, Any],
     positions: list[dict[str, Any]],
+    account: dict[str, Any] | None = None,
 ) -> bool:
     """Verify every active position has a live stop; return False on unsafe conditions."""
     position_map = {p["symbol"]: p for p in positions}
@@ -294,6 +295,9 @@ def reconcile_trades(
             "closed_at": exit_order.get("filled_at") or datetime.now(timezone.utc).isoformat(),
             "realized_pnl": round(pnl, 2),
             "realized_pnl_pct": round(pct, 2),
+            "paper_equity_at_exit": round(number(account.get("equity")), 2) if account else None,
+            "paper_cash_at_exit": round(number(account.get("cash")), 2) if account else None,
+            "paper_buying_power_at_exit": round(number(account.get("buying_power")), 2) if account else None,
             "buffer_status": "waiting_for_buffer_credentials",
         })
         state["active_trades"].remove(trade)
@@ -488,7 +492,7 @@ def run() -> int:
         account = client.account()
         clock = client.clock()
         positions = client.positions()
-        safe_to_enter = reconcile_trades(client, state, positions)
+        safe_to_enter = reconcile_trades(client, state, positions, account)
         publish_pending_closed_trades(state)
 
         if not clock.get("is_open"):
