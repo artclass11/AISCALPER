@@ -202,10 +202,10 @@ def _publish_pending(
 def publish_pending_closed_trades(state: dict[str, Any]) -> None:
     if os.getenv("BUFFER_TRADE_POSTS_ENABLED", "true").lower() != "true":
         return
-    _publish_pending(state["closed_trades"], post_buffer_trade, "trade")
+    _publish_pending(state["closed_trades"], post_buffer_trade, "buffer")
 
 
 def publish_pending_daily_reports(state: dict[str, Any]) -> None:
     if os.getenv("BUFFER_DAILY_REPORTS_ENABLED", "true").lower() != "true":
         return
-    _publish_pending(state.get("daily_reports", []), post_buffer_daily_report, "daily")
+    _publish_pending(state.get("daily_reports", []), post_buffer_daily_report, "buffer_daily")
