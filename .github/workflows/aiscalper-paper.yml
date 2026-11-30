@@ -99,6 +99,7 @@ jobs:
           AISCALPER_STATE_KEY: ${{ secrets.AISCALPER_STATE_KEY }}
           BUFFER_API_KEY: ${{ secrets.BUFFER_API_KEY }}
           BUFFER_TRADE_POSTS_ENABLED: ${{ secrets.BUFFER_API_KEY != '' }}
+          BUFFER_DAILY_REPORTS_ENABLED: ${{ secrets.BUFFER_API_KEY != '' }}
           AISCALPER_STATE_PATH: "trading/state/trades.enc"
           LOG_LEVEL: "INFO"
         shell: bash
