@@ -5,7 +5,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from aiscalper.engine import record_daily_report
-from aiscalper.social import build_daily_tweet
+from aiscalper.social import build_daily_tweet, build_trade_tweet
 
 
 class DailyJournalTests(unittest.TestCase):
@@ -77,6 +77,33 @@ class DailyJournalTests(unittest.TestCase):
         self.assertIn("Paper", tweet)
         self.assertIn("primary", tweet.lower())
         self.assertIn("VWAP", tweet)
+
+
+    def test_closed_trade_post_includes_balance_logic_and_realized_pnl(self) -> None:
+        tweet = build_trade_tweet(
+            {
+                "symbol": "AAPL",
+                "side": "long",
+                "entry_price": 250.00,
+                "exit_price": 257.50,
+                "realized_pnl": 7.50,
+                "realized_pnl_pct": 3.00,
+                "impact_score": 9,
+                "impact_category": "earnings",
+                "headline": "Quarterly earnings beat expectations",
+                "paper_equity_at_exit": 100007.50,
+                "paper_cash_at_exit": 98000.00,
+                "paper_buying_power_at_exit": 300000.00,
+            }
+        )
+        self.assertLessEqual(len(tweet), 280)
+        self.assertIn("AAPL LONG CLOSED", tweet)
+        self.assertIn("Gross P/L", tweet)
+        self.assertIn("Equity", tweet)
+        self.assertIn("100,008", tweet)
+        self.assertIn("Logic 9/10", tweet)
+        self.assertIn("Paper account only", tweet)
+
 
 
 if __name__ == "__main__":
