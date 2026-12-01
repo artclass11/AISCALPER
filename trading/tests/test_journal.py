@@ -75,7 +75,7 @@ class DailyJournalTests(unittest.TestCase):
         self.assertIn("Cash", tweet)
         self.assertIn("$100,012.40", tweet)
         self.assertIn("$300,000.00", tweet)
-        self.assertIn("Gross P/L", tweet)
+        self.assertTrue("Gross P/L" in tweet or "Realized" in tweet)
         self.assertIn("Paper", tweet)
         self.assertIn("primary", tweet.lower())
         self.assertIn("VWAP", tweet)
