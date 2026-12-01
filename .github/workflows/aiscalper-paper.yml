@@ -78,7 +78,7 @@ jobs:
           [[ -n "${APCA_API_SECRET_KEY:-}" ]] || missing+=("APCA_API_SECRET_KEY")
           [[ -n "${AISCALPER_STATE_KEY:-}" ]] || missing+=("AISCALPER_STATE_KEY")
           if (( ${#missing[@]} > 0 )); then
-            printf '::error::Missing required GitHub Actions secret(s): %s. No trading cycle was started.\\n' "${missing[*]}"
+            printf '::error::Missing required GitHub Actions secret(s): %s. No trading cycle was started.\n' "${missing[*]}"
             exit 1
           fi
           python - <<'PY'
