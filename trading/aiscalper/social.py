@@ -62,7 +62,7 @@ def build_trade_tweet(trade: dict[str, Any]) -> str:
     ):
         value = trade.get(key)
         if value is not None:
-            balance_fields.append(f"{label} ${float(value):,.0f}")
+            balance_fields.append(f"{label} ${float(value):,.2f}")
     balance_line = " | ".join(balance_fields)
     footer = "Paper account only. Not investment advice."
     logic = f"Logic {score}/10: {category} | {headline}; VWAP/trend/volume confirmed."
@@ -96,8 +96,8 @@ def build_daily_tweet(report: dict[str, Any]) -> str:
 
     lines = [
         f"AISCALPER PAPER JOURNAL | {report_date}",
-        f"Equity {_signed_money(equity, True).lstrip('+')} | Cash {_signed_money(cash, True).lstrip('+')} | BP {_signed_money(buying_power, True).lstrip('+')}",
-        f"Closed {closed} W{wins}/L{losses} | Gross P/L {_signed_money(realized, True)} | Open {open_positions} uP/L {_signed_money(unrealized, True)}",
+        f"Equity ${equity:,.2f} | Cash ${cash:,.2f} | BP ${buying_power:,.2f}",
+        f"Closed {closed} W{wins}/L{losses} | Gross P/L {_signed_money(realized)} | Open {open_positions} uP/L {_signed_money(unrealized)}",
         "Logic: 2+ publishers + primary source; impact 8+; VWAP/trend/volume; 3% native trail.",
         "Paper only. Public strategy research, not advice.",
     ]
@@ -108,8 +108,8 @@ def build_daily_tweet(report: dict[str, Any]) -> str:
     # Compact fallback keeps the current account equity and verified P/L visible.
     compact_lines = [
         f"AISCALPER PAPER | {report_date}",
-        f"Equity {_signed_money(equity, True).lstrip('+')} | Cash {_signed_money(cash, True).lstrip('+')} | BP {_signed_money(buying_power, True).lstrip('+')}",
-        f"Closed {closed} W{wins}/L{losses} | Realized {_signed_money(realized, True)} | Open {open_positions} uP/L {_signed_money(unrealized, True)}",
+        f"Equity ${equity:,.2f} | Cash ${cash:,.2f} | BP ${buying_power:,.2f}",
+        f"Closed {closed} W{wins}/L{losses} | Realized {_signed_money(realized)} | Open {open_positions} uP/L {_signed_money(unrealized)}",
         "2+ news sources + primary; impact 8+; VWAP/trend/volume; 3% trail. Paper-only research.",
     ]
     compact = "\n".join(compact_lines)
