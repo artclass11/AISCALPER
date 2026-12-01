@@ -16,6 +16,7 @@ from cryptography.fernet import Fernet, InvalidToken
 
 from .broker import AlpacaPaperClient, BrokerError
 from .config import (
+    BOT_PREFIX,
     EMERGENCY_PREFIX,
     ENTRY_FILL_WAIT_SECONDS,
     ENTRY_POLL_SECONDS,
@@ -98,15 +99,30 @@ def save_state(state: dict[str, Any]) -> None:
 
 
 def wait_for_entry(client: AlpacaPaperClient, order_id: str) -> dict[str, Any]:
+    """Wait for a fill; if timed out, require broker-confirmed cancellation."""
     deadline = time.monotonic() + ENTRY_FILL_WAIT_SECONDS
     order = client.get_order(order_id)
     while order.get("status") not in TERMINAL_ORDER_STATES and time.monotonic() < deadline:
         time.sleep(ENTRY_POLL_SECONDS)
         order = client.get_order(order_id)
+
     if order.get("status") not in TERMINAL_ORDER_STATES:
-        client.cancel_order(order_id)
-        time.sleep(2)
-        order = client.get_order(order_id)
+        try:
+            client.cancel_order(order_id)
+        except BrokerError:
+            # A failed cancel response is ambiguous; keep polling the broker state.
+            LOG.exception("Entry cancel request failed for %s; verifying order state.", order_id)
+
+        cancel_deadline = time.monotonic() + 15
+        while order.get("status") not in TERMINAL_ORDER_STATES and time.monotonic() < cancel_deadline:
+            time.sleep(2)
+            order = client.get_order(order_id)
+
+        if order.get("status") not in TERMINAL_ORDER_STATES:
+            raise EngineError(
+                f"Entry order {order_id} remains non-terminal after cancellation; "
+                "halting to avoid an unmanaged late fill."
+            )
     return order
 
 
@@ -135,10 +151,28 @@ def place_protective_stop(
         submitted = client.create_order(payload)
     except BrokerError:
         # A timed-out POST may have reached Alpaca; reconcile its deterministic client ID.
-        return client.get_order_by_client_id(client_order_id)
-    verified = client.get_order(submitted["id"])
-    if verified.get("status") in {"rejected", "canceled", "expired"}:
-        raise EngineError(f"Trailing stop is not active: {verified.get('status')}")
+        verified = client.get_order_by_client_id(client_order_id)
+    else:
+        verified = client.get_order(submitted["id"])
+
+    expected_side = "sell" if is_long else "buy"
+    valid_status = verified.get("status") in {
+        "new", "accepted", "accepted_for_bidding", "partially_filled"
+    }
+    valid_order = (
+        valid_status
+        and verified.get("symbol") == symbol
+        and verified.get("side") == expected_side
+        and verified.get("type") == "trailing_stop"
+        and verified.get("time_in_force") == "gtc"
+        and abs(number(verified.get("qty")) - qty) <= 1e-6
+        and abs(number(verified.get("trail_percent")) - TRAIL_PERCENT) < 1e-6
+    )
+    if not valid_order:
+        raise EngineError(
+            "Trailing stop could not be verified as an active matching GTC order "
+            f"for {symbol}; broker status={verified.get('status')!r}."
+        )
     return verified
 
 
@@ -189,6 +223,16 @@ def reconcile_trades(
     """Verify every active position has a live stop; return False on unsafe conditions."""
     position_map = {p["symbol"]: p for p in positions}
     safe_to_enter = True
+
+    tracked_symbols = {trade.get("symbol") for trade in state["active_trades"]}
+    for position in positions:
+        symbol = position.get("symbol")
+        if symbol and symbol not in tracked_symbols:
+            LOG.critical(
+                "Found untracked Alpaca position %s (qty=%s); halting new entries for manual reconciliation.",
+                symbol, position.get("qty"),
+            )
+            safe_to_enter = False
 
     for trade in list(state["active_trades"]):
         symbol = trade["symbol"]
@@ -518,6 +562,24 @@ def run() -> int:
         ]
         daily_entries = len(bot_entries)
         open_orders = client.open_orders()
+        tracked_order_ids = {
+            str(trade.get(key))
+            for trade in state["active_trades"]
+            for key in ("entry_order_id", "stop_order_id", "emergency_order_id")
+            if trade.get(key)
+        }
+        orphan_bot_orders = [
+            order for order in open_orders
+            if str(order.get("client_order_id", "")).startswith(BOT_PREFIX)
+            and str(order.get("id", "")) not in tracked_order_ids
+        ]
+        if orphan_bot_orders:
+            LOG.critical(
+                "Found %s untracked open AISCALPER order(s); halting new entries for reconciliation.",
+                len(orphan_bot_orders),
+            )
+            return 1
+
         position_symbols = {p.get("symbol") for p in positions}
         open_order_symbols = {o.get("symbol") for o in open_orders}
         processed = set(state["processed_events"])
