@@ -7,7 +7,8 @@ from unittest.mock import Mock, patch
 
 import requests
 
-from aiscalper.engine import trade_pnl
+from aiscalper.broker import BrokerError
+from aiscalper.engine import EngineError, place_protective_stop, reconcile_trades, trade_pnl, wait_for_entry
 from aiscalper.news import high_impact_candidates, score_article
 from aiscalper.signals import size_position
 from aiscalper.social import build_trade_tweet, post_buffer_trade
@@ -118,6 +119,72 @@ class RiskAndReportingTests(unittest.TestCase):
         self.assertLessEqual(len(tweet), 280)
 
 
+
+
+
+
+class OrderSafetyTests(unittest.TestCase):
+    def test_untracked_position_blocks_new_entries(self) -> None:
+        state = {
+            "active_trades": [],
+            "closed_trades": [],
+            "processed_events": [],
+            "daily_reports": [],
+        }
+        safe = reconcile_trades(
+            Mock(),
+            state,
+            [{"symbol": "AAPL", "qty": "1"}],
+        )
+        self.assertFalse(safe)
+
+    def test_rejected_stop_after_ambiguous_post_is_not_marked_protected(self) -> None:
+        client = Mock()
+        client.create_order.side_effect = BrokerError("ambiguous POST")
+        client.get_order_by_client_id.return_value = {
+            "id": "stop-123",
+            "status": "rejected",
+            "symbol": "ACME",
+            "side": "sell",
+            "type": "trailing_stop",
+            "time_in_force": "gtc",
+            "qty": "5",
+            "trail_percent": "3.0",
+        }
+        with self.assertRaises(EngineError):
+            place_protective_stop(client, "ACME", "long", 5, "trade-123")
+
+    def test_active_stop_after_ambiguous_post_is_verified(self) -> None:
+        client = Mock()
+        client.create_order.side_effect = BrokerError("ambiguous POST")
+        expected = {
+            "id": "stop-123",
+            "status": "new",
+            "symbol": "ACME",
+            "side": "sell",
+            "type": "trailing_stop",
+            "time_in_force": "gtc",
+            "qty": "5",
+            "trail_percent": "3.0",
+        }
+        client.get_order_by_client_id.return_value = expected
+        self.assertEqual(
+            place_protective_stop(client, "ACME", "long", 5, "trade-123"),
+            expected,
+        )
+
+    @patch("aiscalper.engine.time.sleep")
+    @patch("aiscalper.engine.time.monotonic", side_effect=[1, 1, 2, 17])
+    @patch("aiscalper.engine.ENTRY_FILL_WAIT_SECONDS", 0)
+    def test_entry_order_must_reach_terminal_state_after_cancel(
+        self, _mock_clock, _mock_sleep
+    ) -> None:
+        client = Mock()
+        client.get_order.return_value = {"id": "entry-123", "status": "accepted"}
+        client.cancel_order.side_effect = BrokerError("cancel response ambiguous")
+        with self.assertRaises(EngineError):
+            wait_for_entry(client, "entry-123")
+        client.cancel_order.assert_called_once_with("entry-123")
 
 
 class BufferPublishingTests(unittest.TestCase):
