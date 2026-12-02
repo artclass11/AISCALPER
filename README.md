@@ -37,10 +37,10 @@ The always-on runtime is deployed with Docker Compose. It scans and classifies n
 1. Provision an always-on Linux VPS with Docker Engine and the Docker Compose plugin.
 2. Clone this repository and enter its directory.
 3. Copy `.env.example` to `.env`; add Alpaca PAPER credentials and a locally generated Fernet key. Never commit `.env`.
-4. Create `data/` before first start. Only migrate `trading/state/trades.enc` into `data/trades.enc` if you possess the exact original valid `AISCALPER_STATE_KEY`; otherwise do not copy it or attempt to reuse it.
+4. Start with the new managed Docker volume. Do not copy the existing encrypted repository ledger unless you have verified its exact original Fernet key; the daemon refuses to load an unreadable ledger.
 5. Start with `docker compose up -d --build`.
 6. Inspect with `docker compose logs -f aiscalper` and `docker compose ps`.
 
-The Docker volume preserves encrypted state across container restarts. Configure VPS-level backups for that volume and securely back up the Fernet key separately. GitHub Actions is for CI and manual diagnostics, not the always-on trading runtime. Do not run a second trading process or manually dispatch a competing paper cycle while the VPS is active.
+The managed Docker volume preserves encrypted state across container restarts. Configure VPS-level backups for that volume and securely back up the Fernet key separately. GitHub Actions is for CI and manual diagnostics, not the always-on trading runtime. Do not run a second trading process or manually dispatch a competing paper cycle while the VPS is active.
 
 This release uses deterministic event rules and technical confirmation, not a connected LLM. No AI provider is configured, and no profitability or win-rate claim is made.
