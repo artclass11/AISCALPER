@@ -1,6 +1,6 @@
 # AISCALPER — Alpaca Paper Trading Engine
 
-AISCALPER is a conservative, news-driven **paper-only** equity trading bot. Its continuous runtime is a Dockerized VPS daemon; GitHub Actions is used for CI and controlled diagnostics.
+AISCALPER is a conservative, news-driven **paper-only** equity trading bot. Its recommended cloud deployment is a five-minute GitHub Actions cycle; an optional Dockerized VPS daemon is available for a genuinely persistent process.
 
 > **Hard safety boundary:** the broker URL is fixed in source to https://paper-api.alpaca.markets. There is no live endpoint setting or live-trading switch. Do not fork this project and replace the URL with a live endpoint without a separate security review.
 
@@ -30,17 +30,13 @@ The current entry logic is deliberately rules-based. It does **not** claim to ha
 
 ## GitHub cloud execution
 
-The workflow at .github/workflows/aiscalper-paper.yml:
+Workflow: .github/workflows/aiscalper-github-runner.yml
 
-- Runs unit tests and Python compilation on pushes and pull requests.
-- The VPS daemon scans news every two minutes, 24/7. It submits orders only when Alpaca's market clock confirms the US market is open.
-- Checks Alpaca's market clock before any entry. It does not queue entries when the market is closed, on weekends, or on US market holidays.
-- GitHub Actions does not run a competing scheduled trading cycle.
-- Serializes runs to prevent overlapping trading cycles.
-- Reconciles existing positions and verifies protective stops before allowing new entries.
-- Persists its runtime ledger as an encrypted file in this repository.
+The cloud runner starts one news-analysis and paper-trading cycle every five minutes, including nights and weekends for news analysis. Each job is short-lived (eight-minute timeout) and exits after one engine cycle. Alpaca's market clock remains the hard boundary for entries, and broker-native GTC trailing stops remain attached between runner jobs.
 
-The daemon is a polling system, not a millisecond market-data execution service. Alpaca trailing stops are native broker orders, but they do not trigger outside regular market hours.
+GitHub scheduling is best-effort, not a VPS guarantee. Runs may be delayed or dropped under load, the process is not resident between jobs, and public-repository schedules can be disabled after 60 days without repository activity. Read docs/GITHUB_CLOUD_RUNNER.md for setup and operating limits.
+
+Workflow cycles are serialized with the manual paper-cycle workflow. The encrypted ledger is committed only when its decrypted contents change, avoiding an unnecessary Git commit for every quiet poll. Do not run the optional VPS daemon at the same time as this GitHub workflow.
 
 ## Required GitHub Actions secrets
 
