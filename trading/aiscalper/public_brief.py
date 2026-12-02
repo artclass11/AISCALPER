@@ -53,7 +53,12 @@ def _same_ny_date(value: Any, report_date: str) -> bool:
         return False
 
 
-def _safe_trade(trade: dict[str, Any], status: str, position: dict[str, Any] | None = None) -> dict[str, Any]:
+def _safe_trade(
+    trade: dict[str, Any],
+    status: str,
+    position: dict[str, Any] | None = None,
+    stop_verified: bool | None = None,
+) -> dict[str, Any]:
     confirmation = trade.get("confirmation") or {}
     record: dict[str, Any] = {
         "status": status,
@@ -75,7 +80,9 @@ def _safe_trade(trade: dict[str, Any], status: str, position: dict[str, Any] | N
             "average_dollar_volume_usd": _number(confirmation.get("average_dollar_volume")),
             "recent_volume_ratio": _number(confirmation.get("volume_ratio")),
         },
-        "protective_trailing_stop_verified": bool(trade.get("stop_order_id")),
+        "protective_trailing_stop_verified": (
+            bool(trade.get("stop_order_id")) if stop_verified is None else bool(stop_verified)
+        ),
         "trailing_stop_percent": 3.0,
     }
     if status == "CLOSED":
@@ -103,6 +110,7 @@ def build_public_brief(
     positions: list[dict[str, Any]],
     orders: list[dict[str, Any]],
     state: dict[str, Any],
+    open_orders: list[dict[str, Any]] | None = None,
     account: dict[str, Any] | None = None,
     now: datetime | None = None,
     ledger_available: bool = True,
@@ -138,14 +146,41 @@ def build_public_brief(
     )
     active_video_trades: list[dict[str, Any]] = []
     reconciliation_required = False
+    open_order_map = {
+        str(order.get("id", "")): order
+        for order in (open_orders or [])
+        if order.get("id")
+    }
     for trade in active_trades:
         position = position_map.get(str(trade.get("symbol", "")))
         if position is None:
             reconciliation_required = True
             continue
-        if trade.get("status") != "protected" or not trade.get("stop_order_id"):
+        stop = open_order_map.get(str(trade.get("stop_order_id") or ""))
+        position_qty = abs(_number(position.get("qty")) or 0.0)
+        stop_qty = _number((stop or {}).get("qty")) or 0.0
+        stop_filled_qty = _number((stop or {}).get("filled_qty")) or 0.0
+        stop_remaining_qty = max(0.0, stop_qty - stop_filled_qty)
+        expected_stop_side = "sell" if trade.get("side") == "long" else "buy"
+        stop_verified = bool(
+            trade.get("status") == "protected"
+            and stop
+            and stop.get("status") in {
+                "new", "accepted", "accepted_for_bidding", "partially_filled"
+            }
+            and stop.get("symbol") == trade.get("symbol")
+            and stop.get("side") == expected_stop_side
+            and stop.get("type") == "trailing_stop"
+            and stop.get("time_in_force") == "gtc"
+            and abs((_number(stop.get("trail_percent")) or 0.0) - 3.0) < 1e-6
+            and position_qty > 0
+            and abs(stop_remaining_qty - position_qty) <= 1e-6
+        )
+        if not stop_verified:
             reconciliation_required = True
-        active_video_trades.append(_safe_trade(trade, "OPEN", position))
+        active_video_trades.append(
+            _safe_trade(trade, "OPEN", position, stop_verified=stop_verified)
+        )
 
     closed_video_trades = [_safe_trade(trade, "CLOSED") for trade in closed_today]
     realized = sum(_number(trade.get("realized_pnl")) or 0.0 for trade in closed_today)
@@ -247,6 +282,7 @@ def main() -> int:
     candidates = high_impact_candidates(articles)
     positions = client.positions()
     orders = client.today_orders()
+    open_orders = client.open_orders()
     ledger_available = STATE_PATH.exists()
     # If the encrypted ledger exists but cannot be authenticated, fail closed.
     state = load_state()
@@ -256,6 +292,7 @@ def main() -> int:
         positions,
         orders,
         state,
+        open_orders=open_orders,
         account=account,
         ledger_available=ledger_available,
     )
