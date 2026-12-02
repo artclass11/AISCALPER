@@ -13,7 +13,7 @@ services:
       AISCALPER_MAX_BACKOFF_SECONDS: ${AISCALPER_MAX_BACKOFF_SECONDS:-900}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
     volumes:
-      - aiscalper-data:/data
+      - ./data:/data
     healthcheck:
       test:
         - CMD
@@ -31,5 +31,3 @@ services:
         max-size: "10m"
         max-file: "5"
 
-volumes:
-  aiscalper-data:
