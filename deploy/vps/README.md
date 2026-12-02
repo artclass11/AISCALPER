@@ -30,28 +30,42 @@ sudo usermod -aG docker "$USER"
 
 ## 2. Create a dedicated SSH key for GitHub Actions
 
-On your own computer, generate a dedicated Ed25519 key. Leave the passphrase empty so GitHub Actions can use it non-interactively:
+On your own computer, generate a dedicated Ed25519 key. Leave the passphrase empty so GitHub Actions can use it non-interactively.
+
+Linux/macOS:
 
 ```bash
 ssh-keygen -t ed25519 -C "aiscalper-github-deploy" -f ~/.ssh/aiscalper_vps
-```
-
-Install the **public** key on the VPS (Linux/macOS):
-
-```bash
 ssh-copy-id -i ~/.ssh/aiscalper_vps.pub YOUR_USER@YOUR_VPS_HOST
 ```
 
 For a non-standard SSH port, add `-p YOUR_PORT` to `ssh-copy-id`.
 
-Keep `~/.ssh/aiscalper_vps` private. Do not commit it, upload it to the repository, or paste it into ChatGPT.
+Windows PowerShell:
+
+```powershell
+ssh-keygen -t ed25519 -C "aiscalper-github-deploy" -f "$env:USERPROFILE\.ssh\aiscalper_vps"
+Get-Content -Raw "$env:USERPROFILE\.ssh\aiscalper_vps.pub" | ssh YOUR_USER@YOUR_VPS_HOST "umask 077; mkdir -p ~/.ssh; cat >> ~/.ssh/authorized_keys; chmod 700 ~/.ssh; chmod 600 ~/.ssh/authorized_keys"
+```
+
+For a non-standard port on Windows, add `-p YOUR_PORT` to the `ssh` command.
+
+Keep the private key (`aiscalper_vps`, without `.pub`) private. Do not commit it, upload it to the repository, or paste it into ChatGPT.
 
 ## 3. Pin the VPS SSH host key
 
 On your computer, collect the Ed25519 host-key line:
 
+Linux/macOS:
+
 ```bash
 ssh-keyscan -t ed25519 -p 22 YOUR_VPS_HOST > aiscalper_known_hosts
+```
+
+Windows PowerShell:
+
+```powershell
+ssh-keyscan -t ed25519 -p 22 YOUR_VPS_HOST | Out-File -Encoding ascii .\aiscalper_known_hosts
 ```
 
 Before trusting it, verify the host-key fingerprint using your VPS provider's web console:
@@ -81,6 +95,8 @@ Add these repository **Secrets**:
 | `VPS_SSH_PRIVATE_KEY` | Full contents of `~/.ssh/aiscalper_vps` (private key) |
 | `VPS_SSH_KNOWN_HOSTS` | Full verified line from `aiscalper_known_hosts` |
 
+On Windows, display the private key locally with `Get-Content -Raw "$env:USERPROFILE\.ssh\aiscalper_vps"` and paste it directly into the GitHub Secret field. Do not put it in a repository file.
+
 Optionally add a repository **Variable** named `VPS_SSH_PORT`. It defaults to `22`.
 
 Do **not** add `APCA_API_KEY_ID`, `APCA_API_SECRET_KEY`, or `AISCALPER_STATE_KEY` to GitHub. These belong only on the VPS.
@@ -94,7 +110,7 @@ On the first run, the workflow clones `artclass11/AISCALPER` into `~/AISCALPER`,
 SSH into your VPS:
 
 ```bash
-ssh -i ~/.ssh/aiscalper_vps -p 22 YOUR_USER@YOUR_VPS_HOST
+ssh -p 22 YOUR_USER@YOUR_VPS_HOST
 cd ~/AISCALPER
 nano .env
 ```
