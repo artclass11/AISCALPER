@@ -34,7 +34,7 @@ python -c "import base64,os; print(base64.urlsafe_b64encode(os.urandom(32)).deco
 
 Save the generated key securely in a password manager or another safe backup. Do not commit it, put it in a workflow file, or send it in chat. Changing or losing the key makes the existing encrypted trading ledger unreadable.
 
-Optional: add `BUFFER_API_KEY` only if you intend to use the existing Buffer reporting integration. Leave it absent otherwise.
+Optional: add `BUFFER_API_KEY` for the connected Buffer X channel. With it present, AISCALPER queues posts after verified paper entries, verified closes, and the daily paper-account summary. Posts enter Buffer's automatic queue and publish according to that channel's schedule. Set `BUFFER_ENTRY_POSTS_ENABLED=false` in the workflow environment only if you want to suppress entry posts.
 
 **Never use Alpaca live-trading credentials.** The app's broker endpoint is hard-coded to Alpaca Paper Trading.
 
