@@ -1,0 +1,44 @@
+name: AISCALPER Public Brief Tests
+
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'trading/aiscalper/**'
+      - 'trading/tests/**'
+      - '.github/workflows/test-public-brief.yml'
+  pull_request:
+    paths:
+      - 'trading/aiscalper/**'
+      - 'trading/tests/**'
+      - '.github/workflows/test-public-brief.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-public-brief:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: trading
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r trading/requirements.txt pytest
+
+      - name: Compile AISCALPER modules
+        run: python -m compileall -q trading/aiscalper trading/tests
+
+      - name: Run public brief privacy and broker-reconciliation tests
+        run: pytest -q trading/tests/test_public_brief.py
