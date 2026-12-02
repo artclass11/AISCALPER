@@ -4,7 +4,7 @@ import copy
 import json
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -128,10 +128,28 @@ def build_public_brief(
         if (_number(order.get("filled_qty")) or 0) > 0
     )
 
-    closed_today = [
-        trade for trade in state.get("closed_trades", [])
-        if _same_ny_date(trade.get("closed_at"), report_date)
-    ]
+    # A 09:00 IST video also runs on weekends and holidays. Use the most
+    # recent recorded US trading session (within seven days), not a false
+    # zeroed-out "today" merely because New York is on a weekend date.
+    recent_cutoff = now - timedelta(days=7)
+    recent_closed: list[tuple[str, dict[str, Any]]] = []
+    for trade in state.get("closed_trades", []):
+        closed_value = trade.get("closed_at")
+        if not closed_value:
+            continue
+        try:
+            closed_at = datetime.fromisoformat(str(closed_value).replace("Z", "+00:00"))
+            if closed_at.tzinfo is None:
+                closed_at = closed_at.replace(tzinfo=timezone.utc)
+            closed_at = closed_at.astimezone(timezone.utc)
+            if recent_cutoff <= closed_at <= now:
+                recent_closed.append((closed_at.astimezone(NY).date().isoformat(), trade))
+        except (TypeError, ValueError):
+            continue
+    pnl_session_date = max((date for date, _ in recent_closed), default=None)
+    closed_session = [
+        trade for date, trade in recent_closed if date == pnl_session_date
+    ] if pnl_session_date else []
     active_trades = list(state.get("active_trades", []))
     position_map = {
         str(position.get("symbol", "")): position
@@ -182,8 +200,8 @@ def build_public_brief(
             _safe_trade(trade, "OPEN", position, stop_verified=stop_verified)
         )
 
-    closed_video_trades = [_safe_trade(trade, "CLOSED") for trade in closed_today]
-    realized = sum(_number(trade.get("realized_pnl")) or 0.0 for trade in closed_today)
+    closed_video_trades = [_safe_trade(trade, "CLOSED") for trade in closed_session]
+    realized = sum(_number(trade.get("realized_pnl")) or 0.0 for trade in closed_session)
     unrealized = sum(
         _number(position_map.get(str(trade.get("symbol", "")), {}).get("unrealized_pl")) or 0.0
         for trade in active_trades
@@ -229,13 +247,14 @@ def build_public_brief(
             "filled_entries_today": filled_entries,
             "bot_open_positions": len(active_video_trades),
             "open_positions": len(active_video_trades),
-            "closed_trades_today": len(closed_today) if ledger_available else None,
-            "wins_today": sum((_number(t.get("realized_pnl")) or 0) > 0 for t in closed_today) if ledger_available else None,
-            "losses_today": sum((_number(t.get("realized_pnl")) or 0) < 0 for t in closed_today) if ledger_available else None,
-            "realized_pnl_gross_usd_today": round(realized, 2) if ledger_available else None,
+            "pnl_session_date_new_york": pnl_session_date,
+            "closed_trades_latest_session": len(closed_session) if ledger_available else None,
+            "wins_latest_session": sum((_number(t.get("realized_pnl")) or 0) > 0 for t in closed_session) if ledger_available else None,
+            "losses_latest_session": sum((_number(t.get("realized_pnl")) or 0) < 0 for t in closed_session) if ledger_available else None,
+            "realized_pnl_gross_usd_latest_session": round(realized, 2) if ledger_available else None,
             "open_unrealized_pnl_usd_now": round(unrealized, 2) if ledger_available else None,
             "realized_plus_open_unrealized_pnl_usd": round(realized + unrealized, 2) if ledger_available else None,
-            "pnl_note": "Realized trade P/L is gross before fees; open P/L is unrealized broker mark-to-market.",
+            "pnl_note": "Realized trade P/L is from the most recent recorded US trading session within seven days, gross before fees; open P/L is current broker mark-to-market and unrealized.",
         },
         "trades": closed_video_trades + active_video_trades,
         "strategy_rules": {
