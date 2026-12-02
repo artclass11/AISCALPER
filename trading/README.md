@@ -32,11 +32,15 @@ The daemon runs continuously and polls Alpaca news every **120 seconds** by defa
 - Failed cycles use bounded exponential backoff; successful cycles reset the delay.
 - The encrypted state file lives in a persistent Docker volume, not in Git history.
 - Health/readiness and diagnostics are available on localhost: `/health`, `/ready`, `/status`, and `/research`.
-- GitHub Actions performs tests, compilation, Compose validation and container builds only. It does not submit broker orders.
+- GitHub Actions runs tests, compilation, Compose validation and container builds. A separate manual workflow can deploy the container to your VPS over pinned SSH. Neither workflow submits broker orders.
 
 This is a polling system, not a tick-level or high-frequency execution service. GitHub Actions alone cannot host a permanent process; an always-on VPS or Linux computer is required.
 
 ## Deploy on an always-on Linux host
+
+For automated Ubuntu VPS setup, the manual GitHub Actions deploy workflow and secure SSH configuration, follow [deploy/vps/README.md](../deploy/vps/README.md).
+
+The manual deployment option is:
 
 Install Docker Engine and the Docker Compose v2 plugin, then:
 
