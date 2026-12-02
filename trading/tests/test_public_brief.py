@@ -33,7 +33,7 @@ def test_private_video_brief_contains_verified_trade_logic_and_account_snapshot(
         "symbol": "XYZ",
         "side": "short",
         "closed_at": "2026-12-02T16:30:00+00:00",
-        "exit_price": 95.0,
+        "exit_price": 105.0,
         "exit_qty": 5,
         "realized_pnl": 25.0,
         "realized_pnl_pct": 5.0,
@@ -53,6 +53,7 @@ def test_private_video_brief_contains_verified_trade_logic_and_account_snapshot(
         }],
         positions=[{
             "symbol": "ABC",
+            "qty": "5",
             "current_price": "103",
             "unrealized_pl": "15",
             "unrealized_plpc": "0.03",
@@ -62,6 +63,17 @@ def test_private_video_brief_contains_verified_trade_logic_and_account_snapshot(
             "filled_qty": "5",
         }],
         state={"active_trades": [active], "closed_trades": [closed]},
+        open_orders=[{
+            "id": "broker-order-id-not-for-public",
+            "symbol": "ABC",
+            "qty": "5",
+            "filled_qty": "0",
+            "side": "sell",
+            "type": "trailing_stop",
+            "time_in_force": "gtc",
+            "trail_percent": "3.0",
+            "status": "new",
+        }],
         account={
             "cash": "900",
             "equity": "1100",
@@ -125,3 +137,45 @@ def test_unprotected_or_unreconciled_trade_blocks_video_eligibility():
     )
     assert report["publication_eligible"] is False
     assert report["reconciliation_required"] is True
+
+
+
+def test_stale_or_mismatched_trailing_stop_blocks_video_eligibility():
+    now = datetime(2026, 12, 2, 18, 0, tzinfo=timezone.utc)
+    active = {
+        "symbol": "ABC",
+        "side": "long",
+        "qty": 5,
+        "entry_price": 100,
+        "entry_filled_at": "2026-12-02T15:00:00+00:00",
+        "headline": "ABC beats estimates",
+        "impact_score": 9,
+        "impact_category": "earnings",
+        "confirmation": {},
+        "status": "protected",
+        "stop_order_id": "stop-123",
+    }
+    report = build_public_brief(
+        articles=[],
+        candidates=[],
+        positions=[{"symbol": "ABC", "qty": "5", "unrealized_pl": 1}],
+        orders=[],
+        state={"active_trades": [active], "closed_trades": []},
+        open_orders=[{
+            "id": "stop-123",
+            "symbol": "ABC",
+            "qty": "5",
+            "filled_qty": "0",
+            "side": "sell",
+            "type": "trailing_stop",
+            "time_in_force": "gtc",
+            "trail_percent": "2.0",
+            "status": "new",
+        }],
+        account={"cash": 900, "equity": 1000, "last_equity": 990},
+        now=now,
+        ledger_available=True,
+    )
+    assert report["publication_eligible"] is False
+    assert report["reconciliation_required"] is True
+    assert report["trades"][0]["protective_trailing_stop_verified"] is False
