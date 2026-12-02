@@ -75,9 +75,7 @@ def _safe_trade(trade: dict[str, Any], status: str, position: dict[str, Any] | N
             "average_dollar_volume_usd": _number(confirmation.get("average_dollar_volume")),
             "recent_volume_ratio": _number(confirmation.get("volume_ratio")),
         },
-        "protective_trailing_stop_verified": bool(
-            status == "OPEN" and trade.get("status") == "protected" and trade.get("stop_order_id")
-        ),
+        "protective_trailing_stop_verified": bool(trade.get("stop_order_id")),
         "trailing_stop_percent": 3.0,
     }
     if status == "CLOSED":
