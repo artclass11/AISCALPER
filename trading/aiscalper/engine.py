@@ -74,6 +74,7 @@ def load_state() -> dict[str, Any]:
             "closed_trades": [],
             "processed_events": [],
             "daily_reports": [],
+            "research_events": [],
         }
     try:
         plaintext = cipher.decrypt(STATE_PATH.read_bytes()).decode("utf-8")
@@ -83,7 +84,8 @@ def load_state() -> dict[str, Any]:
     if state.get("schema_version") != 1:
         raise EngineError("Unknown state schema; refusing to overwrite the ledger.")
     state.setdefault("daily_reports", [])  # Backward-compatible upgrade from ledger schema v1.
-    for key in ("active_trades", "closed_trades", "processed_events", "daily_reports"):
+    state.setdefault("research_events", [])  # Additive research journal; existing ledgers remain readable.
+    for key in ("active_trades", "closed_trades", "processed_events", "daily_reports", "research_events"):
         if not isinstance(state.get(key), list):
             raise EngineError(f"Invalid state file: {key} must be a list.")
     return state
@@ -96,6 +98,47 @@ def save_state(state: dict[str, Any]) -> None:
     payload = json.dumps(state, indent=2, sort_keys=True).encode("utf-8")
     temp.write_bytes(cipher.encrypt(payload))
     temp.replace(STATE_PATH)
+
+
+def record_research_candidates(
+    state: dict[str, Any],
+    candidates: list[dict[str, Any]],
+    now: datetime | None = None,
+) -> None:
+    """Persist newly discovered catalysts and refresh sightings without duplicating events."""
+    observed_at = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat()
+    events = state.setdefault("research_events", [])
+    by_id = {row.get("event_id"): row for row in events if row.get("event_id")}
+
+    for candidate in candidates:
+        event_id = str(candidate.get("event_id", "")).strip()
+        if not event_id:
+            continue
+        existing = by_id.get(event_id)
+        if existing is not None:
+            existing["last_seen_at"] = observed_at
+            existing["observations"] = int(existing.get("observations", 1)) + 1
+            continue
+
+        event = {
+            "event_id": event_id,
+            "symbol": candidate.get("symbol"),
+            "direction": candidate.get("direction"),
+            "category": candidate.get("category"),
+            "score": candidate.get("score"),
+            "headline": candidate.get("headline"),
+            "published_at": candidate.get("published_at"),
+            "first_seen_at": observed_at,
+            "last_seen_at": observed_at,
+            "observations": 1,
+            "news_domains": candidate.get("news_domains", []),
+            "primary_sources": candidate.get("primary_sources", []),
+            "source_urls": candidate.get("source_urls", []),
+        }
+        events.append(event)
+        by_id[event_id] = event
+
+    state["research_events"] = events[-300:]
 
 
 def wait_for_entry(client: AlpacaPaperClient, order_id: str) -> dict[str, Any]:
@@ -459,7 +502,6 @@ def enter_trade(
     return True
 
 
-
 def record_daily_report(
     account: dict[str, Any],
     positions: list[dict[str, Any]],
@@ -543,6 +585,7 @@ def run() -> int:
         # remains the hard boundary that prevents entries outside US regular hours.
         articles = client.news()
         candidates = high_impact_candidates(articles)
+        record_research_candidates(state, candidates)
         LOG.info(
             "24/7 news scan: screened %s articles; %s corroborated high-impact candidates passed.",
             len(articles), len(candidates),
