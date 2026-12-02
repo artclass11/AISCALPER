@@ -38,11 +38,8 @@ jobs:
   paper-trading:
     name: Manual Alpaca paper cycle (VPS owns continuous runtime)
     needs: test
-    if: >-
-      ${{ github.event_name == 'schedule' ||
-          github.event_name == 'workflow_dispatch' ||
-          (github.event_name == 'push' &&
-           !startsWith(github.event.head_commit.message, 'chore(aiscalper): persist encrypted paper-trade state')) }}
+    # Opt in only for isolated diagnostics when the VPS daemon is stopped.
+    if: ${{ github.event_name == 'workflow_dispatch' && vars.AISCALPER_ENABLE_GITHUB_PAPER_CYCLE == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
