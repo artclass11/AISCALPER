@@ -58,10 +58,10 @@ jobs:
         shell: bash
         env:
           ASET_DISPATCH_TOKEN: ${{ secrets.ASET_DISPATCH_TOKEN }}
-          ASET_DISPATCH_ENCRYPTION_KEY: ${{ secrets.ASET_DISPATCH_ENCRYPTION_KEY }}
+          AISCALPER_DISPATCH_ENCRYPTION_KEY: ${{ secrets.AISCALPER_DISPATCH_ENCRYPTION_KEY }}
         run: |
           set -Eeuo pipefail
-          if [[ -z "${ASET_DISPATCH_TOKEN}" || -z "${ASET_DISPATCH_ENCRYPTION_KEY}" ]]; then
+          if [[ -z "${ASET_DISPATCH_TOKEN}" || -z "${AISCALPER_DISPATCH_ENCRYPTION_KEY}" ]]; then
             echo "ready=false" >> "$GITHUB_OUTPUT"
             echo "::notice::ASET dispatch token or shared encryption key is missing; the market snapshot can be built, but no private video payload is sent."
             exit 0
@@ -69,7 +69,7 @@ jobs:
           python - <<'PY'
           import os
           from cryptography.fernet import Fernet
-          Fernet(os.environ["ASET_DISPATCH_ENCRYPTION_KEY"].encode())
+          Fernet(os.environ["AISCALPER_DISPATCH_ENCRYPTION_KEY"].encode())
           print("Shared dispatch encryption key format validated.")
           PY
           echo "ready=true" >> "$GITHUB_OUTPUT"
@@ -134,7 +134,7 @@ jobs:
         if: steps.preflight.outputs.ready == 'true' && steps.dispatch-preflight.outputs.ready == 'true'
         env:
           ASET_DISPATCH_TOKEN: ${{ secrets.ASET_DISPATCH_TOKEN }}
-          ASET_DISPATCH_ENCRYPTION_KEY: ${{ secrets.ASET_DISPATCH_ENCRYPTION_KEY }}
+          AISCALPER_DISPATCH_ENCRYPTION_KEY: ${{ secrets.AISCALPER_DISPATCH_ENCRYPTION_KEY }}
           AISCALPER_VIDEO_INPUT_PATH: ${{ runner.temp }}/aiscalper-daily-video-input.json
         run: |
           python - <<'PY'
@@ -148,7 +148,7 @@ jobs:
 
           # Repository-dispatch event metadata is not a private storage service.
           # Encrypt balances and trade-level data before it leaves this runner.
-          cipher = Fernet(os.environ["ASET_DISPATCH_ENCRYPTION_KEY"].encode())
+          cipher = Fernet(os.environ["AISCALPER_DISPATCH_ENCRYPTION_KEY"].encode())
           encrypted_brief = cipher.encrypt(
               json.dumps(brief, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
           ).decode("ascii")
