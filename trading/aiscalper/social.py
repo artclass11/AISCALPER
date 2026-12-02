@@ -6,7 +6,7 @@ from typing import Any
 
 import requests
 
-from .config import BUFFER_API_URL, BUFFER_X_CHANNEL_ID
+from .config import BUFFER_API_URL, BUFFER_X_CHANNEL_ID, TRAIL_PERCENT
 
 LOG = logging.getLogger("aiscalper.buffer")
 
@@ -79,6 +79,30 @@ def build_trade_tweet(trade: dict[str, Any]) -> str:
         result_lines.append(balance_line)
     result_lines.extend((logic, footer))
     return separator.join(result_lines)
+
+
+def build_entry_tweet(trade: dict[str, Any]) -> str:
+    """Build a factual X post only after a paper fill and its protective stop are verified."""
+    symbol = str(trade["symbol"])
+    direction = str(trade["side"]).upper()
+    quantity = float(trade.get("qty", 0.0))
+    entry_price = float(trade["entry_price"])
+    score = int(float(trade.get("impact_score", 0)))
+    category = " ".join(
+        str(trade.get("impact_category", "news catalyst")).replace("_", " ").split()
+    )
+    headline = " ".join(
+        str(trade.get("headline", "Verified high-impact news catalyst")).split()
+    )
+    header = f"AISCALPER PAPER | {symbol} {direction} OPENED"
+    fill_line = f"Filled {quantity:g} shares @ ${entry_price:.2f}"
+    protection_line = f"{TRAIL_PERCENT:.1f}% native trailing stop verified"
+    footer = "Paper account only. Not investment advice."
+    fixed = "\\n".join((header, fill_line, protection_line, footer))
+    logic = f"News logic {score}/10 ({category}): {headline}"
+    logic = logic[:max(0, 280 - len(fixed) - 1)]
+    result = "\\n".join((header, fill_line, protection_line, logic, footer))
+    return result[:280]
 
 
 def build_daily_tweet(report: dict[str, Any]) -> str:
@@ -187,6 +211,11 @@ def post_buffer_trade(trade: dict[str, Any]) -> tuple[str, str | None, str | Non
     return _post_buffer_text(build_trade_tweet(trade), "closed-trade report")
 
 
+def post_buffer_entry(trade: dict[str, Any]) -> tuple[str, str | None, str | None]:
+    """Queue a verified paper-entry update on the configured X channel through Buffer."""
+    return _post_buffer_text(build_entry_tweet(trade), "verified paper-entry report")
+
+
 def post_buffer_daily_report(report: dict[str, Any]) -> tuple[str, str | None, str | None]:
     """Queue one daily paper-account and strategy-research summary through Buffer."""
     return _post_buffer_text(build_daily_tweet(report), "daily account report")
@@ -196,25 +225,42 @@ def _publish_pending(
     records: list[dict[str, Any]],
     post_function: Any,
     id_prefix: str,
+    status_field: str = "buffer_status",
 ) -> None:
     for record in records:
-        status = record.get("buffer_status")
+        status = record.get(status_field)
         if status is None:
             status = "waiting_for_buffer_credentials"
-            record["buffer_status"] = status
+            record[status_field] = status
 
         if status not in {"waiting_for_buffer_credentials", "retryable_error"}:
             continue
         try:
             new_status, post_id, due_at = post_function(record)
-            record["buffer_status"] = new_status
+            record[status_field] = new_status
             if post_id:
                 record[f"{id_prefix}_post_id"] = post_id
             if due_at:
                 record[f"{id_prefix}_due_at"] = due_at
         except Exception:
-            record["buffer_status"] = "retryable_error"
+            record[status_field] = "retryable_error"
             LOG.exception("Unexpected Buffer publishing error for %s.", id_prefix)
+
+
+def publish_pending_open_trades(state: dict[str, Any]) -> None:
+    """Queue an X update for each newly verified protected paper position."""
+    if os.getenv("BUFFER_ENTRY_POSTS_ENABLED", "true").lower() != "true":
+        return
+    protected_trades = [
+        trade for trade in state.get("active_trades", [])
+        if trade.get("status") == "protected"
+    ]
+    _publish_pending(
+        protected_trades,
+        post_buffer_entry,
+        "buffer_entry",
+        status_field="buffer_entry_status",
+    )
 
 
 def publish_pending_closed_trades(state: dict[str, Any]) -> None:
