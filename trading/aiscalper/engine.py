@@ -539,6 +539,15 @@ def run() -> int:
         safe_to_enter = reconcile_trades(client, state, positions, account)
         publish_pending_closed_trades(state)
 
+        # News discovery and event analysis run 24/7. The market-clock gate below
+        # remains the hard boundary that prevents entries outside US regular hours.
+        articles = client.news()
+        candidates = high_impact_candidates(articles)
+        LOG.info(
+            "24/7 news scan: screened %s articles; %s corroborated high-impact candidates passed.",
+            len(articles), len(candidates),
+        )
+
         if not clock.get("is_open"):
             if record_daily_report(account, positions, state):
                 LOG.info(
@@ -590,13 +599,6 @@ def run() -> int:
         if len(positions) >= MAX_CONCURRENT_POSITIONS:
             LOG.info("Concurrent position cap reached (%s/%s).", len(positions), MAX_CONCURRENT_POSITIONS)
             return 0
-
-        articles = client.news()
-        candidates = high_impact_candidates(articles)
-        LOG.info(
-            "Screened %s articles; %s corroborated high-impact candidates passed.",
-            len(articles), len(candidates),
-        )
 
         for candidate in candidates:
             occupied = position_symbols | {
