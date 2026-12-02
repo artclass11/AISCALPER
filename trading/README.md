@@ -23,6 +23,10 @@ A deduplicated catalyst journal is stored in the encrypted ledger. It records th
 
 An 8/10 event score is **not** a probability of success. Trailing stops do not guarantee an exit price or maximum loss. Alpaca documents that trailing stops do not trigger outside regular market hours, so overnight protection is not guaranteed by this mechanism.
 
+## X trade updates through Buffer
+
+When `BUFFER_API_KEY` is configured, the engine queues a factual X post after a paper entry fill and its native trailing stop are both verified. It also queues verified closed-trade P/L updates and one daily paper-account summary. Posts go to the configured Buffer X channel's automatic queue; actual publication follows that channel's Buffer schedule. Set `BUFFER_ENTRY_POSTS_ENABLED=false` to disable entry announcements. The messages are labelled paper-only and are not trade recommendations.
+
 ## Free GitHub Actions runtime
 
 The default [cloud workflow](../.github/workflows/aiscalper-cloud.yml) runs one finite engine cycle every five minutes on standard GitHub-hosted Ubuntu runners. For public repositories these standard runners are free. The repository must remain public to retain this free runner usage.

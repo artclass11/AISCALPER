@@ -33,7 +33,11 @@ from .config import (
 )
 from .news import high_impact_candidates
 from .signals import number, parse_time, size_position, technical_confirmation
-from .social import publish_pending_closed_trades, publish_pending_daily_reports
+from .social import (
+    publish_pending_closed_trades,
+    publish_pending_daily_reports,
+    publish_pending_open_trades,
+)
 from .config import RISK_FRACTION, MAX_POSITION_NOTIONAL
 
 LOG = logging.getLogger("aiscalper")
@@ -580,6 +584,7 @@ def run() -> int:
         positions = client.positions()
         safe_to_enter = reconcile_trades(client, state, positions, account)
         publish_pending_closed_trades(state)
+        publish_pending_open_trades(state)
 
         # News discovery and event analysis run 24/7. The market-clock gate below
         # remains the hard boundary that prevents entries outside US regular hours.
@@ -675,6 +680,8 @@ def run() -> int:
                 open_order_symbols = {o.get("symbol") for o in open_orders}
                 save_state(state)
 
+        # Queue entry updates only after fills and broker-managed stops are verified.
+        publish_pending_open_trades(state)
         publish_pending_closed_trades(state)
         return 0
     except Exception:

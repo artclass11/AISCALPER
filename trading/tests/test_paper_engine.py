@@ -11,7 +11,13 @@ from aiscalper.broker import BrokerError
 from aiscalper.engine import EngineError, place_protective_stop, reconcile_trades, trade_pnl, wait_for_entry
 from aiscalper.news import high_impact_candidates, score_article
 from aiscalper.signals import size_position
-from aiscalper.social import build_trade_tweet, post_buffer_trade
+from aiscalper.social import (
+    build_entry_tweet,
+    build_trade_tweet,
+    post_buffer_entry,
+    post_buffer_trade,
+    publish_pending_open_trades,
+)
 
 
 def article(source: str, url: str, headline: str, published: str) -> dict:
@@ -200,6 +206,76 @@ class BufferPublishingTests(unittest.TestCase):
             "impact_score": 9,
             "impact_category": "earnings",
         }
+
+    def open_trade(self) -> dict:
+        return {
+            "symbol": "ACME",
+            "side": "long",
+            "qty": 2,
+            "entry_price": 100.25,
+            "headline": "Acme quarterly earnings beat analyst estimates",
+            "impact_score": 9,
+            "impact_category": "earnings",
+            "status": "protected",
+            "stop_order_id": "paper-stop-1",
+        }
+
+    def test_entry_tweet_is_factual_and_explicitly_paper_only(self) -> None:
+        tweet = build_entry_tweet(self.open_trade())
+        self.assertIn("ACME LONG OPENED", tweet)
+        self.assertIn("Filled 2 shares @ $100.25", tweet)
+        self.assertIn("trailing stop verified", tweet)
+        self.assertIn("Paper account only", tweet)
+        self.assertLessEqual(len(tweet), 280)
+
+    @patch.dict(os.environ, {"BUFFER_API_KEY": "buffer-test-key"})
+    @patch("aiscalper.social.requests.post")
+    def test_creates_automatic_buffer_queue_post_for_verified_entry(self, mocked_post) -> None:
+        response = Mock()
+        response.status_code = 200
+        response.json.return_value = {
+            "data": {"createPost": {"post": {
+                "id": "buffer-entry-123",
+                "status": "buffer",
+                "dueAt": "2026-11-30T08:17:00+05:30",
+            }}}
+        }
+        mocked_post.return_value = response
+
+        status, post_id, due_at = post_buffer_entry(self.open_trade())
+
+        self.assertEqual(status, "queued_in_buffer")
+        self.assertEqual(post_id, "buffer-entry-123")
+        self.assertEqual(due_at, "2026-11-30T08:17:00+05:30")
+        post_input = mocked_post.call_args.kwargs["json"]["variables"]["input"]
+        self.assertEqual(post_input["channelId"], "6b0be0dc8541f09ecbe183a2")
+        self.assertEqual(post_input["schedulingType"], "automatic")
+        self.assertEqual(post_input["mode"], "addToQueue")
+        self.assertIn("OPENED", post_input["text"])
+
+    @patch.dict(os.environ, {"BUFFER_API_KEY": "buffer-test-key"})
+    @patch("aiscalper.social.requests.post")
+    def test_pending_entry_posts_only_protected_trades_and_tracks_result(self, mocked_post) -> None:
+        response = Mock()
+        response.status_code = 200
+        response.json.return_value = {
+            "data": {"createPost": {"post": {
+                "id": "buffer-entry-456",
+                "status": "buffer",
+                "dueAt": "2026-11-30T08:17:00+05:30",
+            }}}
+        }
+        mocked_post.return_value = response
+        protected = self.open_trade()
+        unprotected = {**self.open_trade(), "symbol": "BAD", "status": "unprotected_critical"}
+        state = {"active_trades": [protected, unprotected]}
+
+        publish_pending_open_trades(state)
+
+        self.assertEqual(protected["buffer_entry_status"], "queued_in_buffer")
+        self.assertEqual(protected["buffer_entry_post_id"], "buffer-entry-456")
+        self.assertNotIn("buffer_entry_status", unprotected)
+        self.assertEqual(mocked_post.call_count, 1)
 
     @patch.dict(os.environ, {"BUFFER_API_KEY": "buffer-test-key"})
     @patch("aiscalper.social.requests.post")
