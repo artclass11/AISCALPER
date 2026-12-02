@@ -30,17 +30,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: trading/requirements.txt
-
-      - name: Install runtime dependencies
-        run: python -m pip install --upgrade pip && pip install -r trading/requirements.txt
-
-      - name: Validate Alpaca paper credentials and encrypted-state key
+      - name: Check required Actions secrets
+        id: preflight
         shell: bash
         env:
           APCA_API_KEY_ID: ${{ secrets.ALPACA_PAPER_API_KEY }}
@@ -48,20 +39,56 @@ jobs:
           AISCALPER_STATE_KEY: ${{ secrets.AISCALPER_STATE_KEY }}
         run: |
           set -Eeuo pipefail
+          missing=()
           for name in APCA_API_KEY_ID APCA_API_SECRET_KEY AISCALPER_STATE_KEY; do
             if [[ -z "${!name}" ]]; then
-              echo "::error::Required repository Actions secret is missing for $name. See docs/GITHUB_ACTIONS_RUNTIME.md."
-              exit 1
+              missing+=("$name")
             fi
           done
+
+          if (( ${#missing[@]} > 0 )); then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "## AISCALPER is waiting for configuration"
+              echo ""
+              echo "No broker request or trading cycle was run."
+              echo ""
+              echo "Add the repository Actions secrets `ALPACA_PAPER_API_KEY`, `ALPACA_PAPER_API_SECRET`, and `AISCALPER_STATE_KEY`, then use Run workflow or wait for the next scheduled cycle."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::Required Actions secrets are not configured. Skipping this cycle."
+            exit 0
+          fi
+
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python
+        if: steps.preflight.outputs.ready == 'true'
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: trading/requirements.txt
+
+      - name: Install runtime dependencies
+        if: steps.preflight.outputs.ready == 'true'
+        run: python -m pip install --upgrade pip && pip install -r trading/requirements.txt
+
+      - name: Validate encrypted-state key
+        if: steps.preflight.outputs.ready == 'true'
+        shell: bash
+        env:
+          AISCALPER_STATE_KEY: ${{ secrets.AISCALPER_STATE_KEY }}
+        run: |
+          set -Eeuo pipefail
           python - <<'PY'
           import os
           from cryptography.fernet import Fernet
           Fernet(os.environ["AISCALPER_STATE_KEY"].encode())
-          print("Alpaca paper credential presence and Fernet key format validated.")
+          print("Fernet encryption key format validated.")
           PY
 
       - name: Restore most recent encrypted trading ledger
+        if: steps.preflight.outputs.ready == 'true'
         uses: actions/cache/restore@v4
         with:
           path: trading/state/trades.enc
@@ -70,6 +97,7 @@ jobs:
             aiscalper-ledger-v1-
 
       - name: Run one research and paper-trading cycle
+        if: steps.preflight.outputs.ready == 'true'
         id: cycle
         shell: bash
         env:
@@ -83,7 +111,7 @@ jobs:
           python -m aiscalper.engine
 
       - name: Save updated encrypted trading ledger
-        if: always() && hashFiles('trading/state/trades.enc') != ''
+        if: always() && steps.preflight.outputs.ready == 'true' && hashFiles('trading/state/trades.enc') != ''
         uses: actions/cache/save@v4
         with:
           path: trading/state/trades.enc
