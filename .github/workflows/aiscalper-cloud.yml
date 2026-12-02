@@ -53,7 +53,7 @@ jobs:
               echo ""
               echo "No broker request or trading cycle was run."
               echo ""
-              echo "Add the repository Actions secrets `ALPACA_PAPER_API_KEY`, `ALPACA_PAPER_API_SECRET`, and `AISCALPER_STATE_KEY`, then use Run workflow or wait for the next scheduled cycle."
+              echo 'Add the repository Actions secrets ALPACA_PAPER_API_KEY, ALPACA_PAPER_API_SECRET, and AISCALPER_STATE_KEY, then use Run workflow or wait for the next scheduled cycle.'
             } >> "$GITHUB_STEP_SUMMARY"
             echo "::notice::Required Actions secrets are not configured. Skipping this cycle."
             exit 0
