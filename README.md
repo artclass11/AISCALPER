@@ -36,7 +36,7 @@ Workflow: [.github/workflows/aiscalper-paper.yml](.github/workflows/aiscalper-pa
 
 Never place API credentials or encryption keys in the repository. Keep Alpaca credentials paper-only. Paper fills, trailing-stop execution and simulated returns can differ materially from live trading.
 
-## 24/7 VPS runtime
+## Optional 24/7 VPS runtime
 
 The always-on runtime is deployed with Docker Compose. It scans and classifies news around the clock, but only considers orders when Alpaca confirms the US market is open. It uses a persistent encrypted ledger, a singleton lock, health heartbeat, restart policy and bounded retry backoff.
 
@@ -47,6 +47,6 @@ The always-on runtime is deployed with Docker Compose. It scans and classifies n
 5. Start with `docker compose up -d --build`.
 6. Inspect with `docker compose logs -f aiscalper` and `docker compose ps`.
 
-The managed Docker volume preserves encrypted state across container restarts. Configure VPS-level backups for that volume and securely back up the Fernet key separately. GitHub Actions is for CI and manual diagnostics, not the always-on trading runtime. Do not run a second trading process or manually dispatch a competing paper cycle while the VPS is active.
+The managed Docker volume preserves encrypted state across container restarts. Configure VPS-level backups for that volume and securely back up the Fernet key separately. Do not run the GitHub scheduled paper cycle and the VPS daemon at the same time. Both use the same Alpaca paper account and encrypted ledger. Stop or disable one mode before starting the other.
 
 This release uses deterministic event rules and technical confirmation, not a connected LLM. No AI provider is configured, and no profitability or win-rate claim is made.
