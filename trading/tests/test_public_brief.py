@@ -33,7 +33,7 @@ def test_private_video_brief_contains_verified_trade_logic_and_account_snapshot(
         "symbol": "XYZ",
         "side": "short",
         "closed_at": "2026-12-02T16:30:00+00:00",
-        "exit_price": 105.0,
+        "exit_price": 95.0,
         "exit_qty": 5,
         "realized_pnl": 25.0,
         "realized_pnl_pct": 5.0,
@@ -92,8 +92,9 @@ def test_private_video_brief_contains_verified_trade_logic_and_account_snapshot(
     assert report["paper_account"]["equity_usd"] == 1100.0
     assert report["paper_account"]["equity_change_since_prior_close_usd"] == 20.0
     assert report["journal"]["filled_entries_today"] == 1
-    assert report["journal"]["closed_trades_today"] == 1
-    assert report["journal"]["realized_pnl_gross_usd_today"] == 25.0
+    assert report["journal"]["pnl_session_date_new_york"] == "2026-12-02"
+    assert report["journal"]["closed_trades_latest_session"] == 1
+    assert report["journal"]["realized_pnl_gross_usd_latest_session"] == 25.0
     assert report["journal"]["open_unrealized_pnl_usd_now"] == 15.0
     assert report["journal"]["realized_plus_open_unrealized_pnl_usd"] == 40.0
     assert report["trades"][0]["status"] == "CLOSED"
