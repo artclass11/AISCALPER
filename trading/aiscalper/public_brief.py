@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import os
@@ -17,6 +18,14 @@ LOG = logging.getLogger("aiscalper.public_brief")
 NY = ZoneInfo("America/New_York")
 
 
+def _number(value: Any) -> float | None:
+    try:
+        result = float(value)
+        return result if result == result and abs(result) != float("inf") else None
+    except (TypeError, ValueError):
+        return None
+
+
 def _safe_candidate(row: dict[str, Any]) -> dict[str, Any]:
     """Only export the factual research fields needed for public editorial use."""
     return {
@@ -32,16 +41,75 @@ def _safe_candidate(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _same_ny_date(value: Any, report_date: str) -> bool:
+    if not value:
+        return False
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(NY).date().isoformat() == report_date
+    except (TypeError, ValueError):
+        return False
+
+
+def _safe_trade(trade: dict[str, Any], status: str, position: dict[str, Any] | None = None) -> dict[str, Any]:
+    confirmation = trade.get("confirmation") or {}
+    record: dict[str, Any] = {
+        "status": status,
+        "symbol": str(trade.get("symbol", ""))[:12],
+        "direction": trade.get("side"),
+        "quantity": _number(trade.get("qty")),
+        "entry_price_usd": _number(trade.get("entry_price")),
+        "entered_at": trade.get("entry_filled_at"),
+        "headline": str(trade.get("headline", ""))[:400],
+        "impact_score": int(trade.get("impact_score", 0)),
+        "impact_category": trade.get("impact_category"),
+        "news_publishers": list(trade.get("news_domains", []))[:8],
+        "primary_sources": list(trade.get("primary_sources", []))[:5],
+        "source_urls": list(trade.get("source_urls", []))[:10],
+        "technical_confirmation": {
+            "spread_pct": _number(confirmation.get("spread_pct")),
+            "vwap_usd": _number(confirmation.get("vwap")),
+            "last_close_usd": _number(confirmation.get("last_close")),
+            "average_dollar_volume_usd": _number(confirmation.get("average_dollar_volume")),
+            "recent_volume_ratio": _number(confirmation.get("volume_ratio")),
+        },
+        "protective_trailing_stop_verified": bool(
+            status == "OPEN" and trade.get("status") == "protected" and trade.get("stop_order_id")
+        ),
+        "trailing_stop_percent": 3.0,
+    }
+    if status == "CLOSED":
+        record.update({
+            "exit_price_usd": _number(trade.get("exit_price")),
+            "exited_at": trade.get("closed_at"),
+            "realized_pnl_gross_usd": _number(trade.get("realized_pnl")),
+            "realized_pnl_pct": _number(trade.get("realized_pnl_pct")),
+            "pnl_basis": "gross_trade_pnl_before_fees",
+        })
+    else:
+        position = position or {}
+        record.update({
+            "mark_price_usd": _number(position.get("current_price")),
+            "unrealized_pnl_usd": _number(position.get("unrealized_pl")),
+            "unrealized_pnl_pct": _number(position.get("unrealized_plpc")),
+            "pnl_basis": "broker_mark_to_market_unrealized",
+        })
+    return record
+
+
 def build_public_brief(
     articles: list[dict[str, Any]],
     candidates: list[dict[str, Any]],
     positions: list[dict[str, Any]],
     orders: list[dict[str, Any]],
     state: dict[str, Any],
+    account: dict[str, Any] | None = None,
     now: datetime | None = None,
     ledger_available: bool = True,
 ) -> dict[str, Any]:
-    """Build a public-safe, paper-only market brief; never export balances or credentials."""
+    """Build the complete paper-only video input from verified broker and ledger data."""
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     report_date = now.astimezone(NY).date().isoformat()
 
@@ -51,43 +119,91 @@ def build_public_brief(
     ]
     filled_entries = sum(
         1 for order in entry_orders
-        if float(order.get("filled_qty") or 0) > 0
+        if (_number(order.get("filled_qty")) or 0) > 0
     )
 
-    closed_today: list[dict[str, Any]] = []
-    if ledger_available:
-        for trade in state.get("closed_trades", []):
-            value = trade.get("closed_at")
-            if not value:
-                continue
-            try:
-                closed_at = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-                if closed_at.astimezone(NY).date().isoformat() == report_date:
-                    closed_today.append(trade)
-            except (TypeError, ValueError):
-                continue
-
-    realized = sum(float(trade.get("realized_pnl") or 0) for trade in closed_today)
-    journal = {
-        "ledger_available": bool(ledger_available),
-        "filled_entries_today": filled_entries,
-        "open_positions": len(positions),
-        "closed_trades_today": len(closed_today) if ledger_available else None,
-        "wins_today": sum(float(t.get("realized_pnl") or 0) > 0 for t in closed_today) if ledger_available else None,
-        "losses_today": sum(float(t.get("realized_pnl") or 0) < 0 for t in closed_today) if ledger_available else None,
-        "gross_realized_pnl_usd_today": round(realized, 2) if ledger_available else None,
+    closed_today = [
+        trade for trade in state.get("closed_trades", [])
+        if _same_ny_date(trade.get("closed_at"), report_date)
+    ]
+    active_trades = list(state.get("active_trades", []))
+    position_map = {
+        str(position.get("symbol", "")): position
+        for position in positions
+        if position.get("symbol")
     }
 
+    # Never attribute unrelated paper-account positions to AISCALPER.
+    managed_symbols = {str(trade.get("symbol", "")) for trade in active_trades}
+    untracked_position_count = sum(
+        1 for symbol in position_map if symbol not in managed_symbols
+    )
+    active_video_trades: list[dict[str, Any]] = []
+    reconciliation_required = False
+    for trade in active_trades:
+        position = position_map.get(str(trade.get("symbol", "")))
+        if position is None:
+            reconciliation_required = True
+            continue
+        if trade.get("status") != "protected" or not trade.get("stop_order_id"):
+            reconciliation_required = True
+        active_video_trades.append(_safe_trade(trade, "OPEN", position))
+
+    closed_video_trades = [_safe_trade(trade, "CLOSED") for trade in closed_today]
+    realized = sum(_number(trade.get("realized_pnl")) or 0.0 for trade in closed_today)
+    unrealized = sum(
+        _number(position_map.get(str(trade.get("symbol", "")), {}).get("unrealized_pl")) or 0.0
+        for trade in active_trades
+        if str(trade.get("symbol", "")) in position_map
+    )
+
+    equity = _number((account or {}).get("equity"))
+    last_equity = _number((account or {}).get("last_equity"))
+    cash = _number((account or {}).get("cash"))
+    buying_power = _number((account or {}).get("buying_power"))
+    equity_change = (
+        round(equity - last_equity, 2)
+        if equity is not None and last_equity is not None else None
+    )
+    equity_change_pct = (
+        round((equity / last_equity - 1) * 100, 2)
+        if equity is not None and last_equity is not None and last_equity > 0 else None
+    )
+
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "generated_at": now.isoformat(),
         "report_date_new_york": report_date,
         "paper_only": True,
         "source": "AISCALPER paper research engine",
+        "publication_eligible": bool(ledger_available and not reconciliation_required),
+        "reconciliation_required": reconciliation_required,
+        "untracked_account_positions_present": bool(untracked_position_count),
         "screened_headlines": len(articles),
         "passed_news_gate": len(candidates),
         "candidates": [_safe_candidate(row) for row in candidates[:5]],
-        "journal": journal,
+        "paper_account": {
+            "snapshot_at": now.isoformat(),
+            "cash_remaining_usd": round(cash, 2) if cash is not None else None,
+            "equity_usd": round(equity, 2) if equity is not None else None,
+            "buying_power_usd": round(buying_power, 2) if buying_power is not None else None,
+            "equity_change_since_prior_close_usd": equity_change,
+            "equity_change_since_prior_close_pct": equity_change_pct,
+            "scope_note": "Account-level paper snapshot. Cash is not the same as equity or buying power.",
+        },
+        "journal": {
+            "ledger_available": bool(ledger_available),
+            "filled_entries_today": filled_entries,
+            "bot_open_positions": len(active_video_trades),
+            "closed_trades_today": len(closed_today) if ledger_available else None,
+            "wins_today": sum((_number(t.get("realized_pnl")) or 0) > 0 for t in closed_today) if ledger_available else None,
+            "losses_today": sum((_number(t.get("realized_pnl")) or 0) < 0 for t in closed_today) if ledger_available else None,
+            "realized_pnl_gross_usd_today": round(realized, 2) if ledger_available else None,
+            "open_unrealized_pnl_usd_now": round(unrealized, 2) if ledger_available else None,
+            "realized_plus_open_unrealized_pnl_usd": round(realized + unrealized, 2) if ledger_available else None,
+            "pnl_note": "Realized trade P/L is gross before fees; open P/L is unrealized broker mark-to-market.",
+        },
+        "trades": closed_video_trades + active_video_trades,
         "strategy_rules": {
             "max_news_age_hours": 24,
             "minimum_impact_score": 8,
@@ -104,6 +220,20 @@ def build_public_brief(
     }
 
 
+def public_repository_view(report: dict[str, Any]) -> dict[str, Any]:
+    """Remove account balances and trade-level detail before writing into the public repo."""
+    public = copy.deepcopy(report)
+    public.pop("paper_account", None)
+    public.pop("trades", None)
+    public.pop("publication_eligible", None)
+    public.pop("reconciliation_required", None)
+    public.pop("untracked_account_positions_present", None)
+    journal = public.get("journal", {})
+    for key in ("open_unrealized_pnl_usd_now", "realized_plus_open_unrealized_pnl_usd"):
+        journal.pop(key, None)
+    return public
+
+
 def main() -> int:
     logging.basicConfig(
         level=os.getenv("LOG_LEVEL", "INFO").upper(),
@@ -113,11 +243,11 @@ def main() -> int:
         os.getenv("APCA_API_KEY_ID", ""),
         os.getenv("APCA_API_SECRET_KEY", ""),
     )
+    account = client.account()
     articles = client.news()
     candidates = high_impact_candidates(articles)
     positions = client.positions()
     orders = client.today_orders()
-
     ledger_available = STATE_PATH.exists()
     # If the encrypted ledger exists but cannot be authenticated, fail closed.
     state = load_state()
@@ -127,24 +257,36 @@ def main() -> int:
         positions,
         orders,
         state,
+        account=account,
         ledger_available=ledger_available,
+    )
+
+    private_path = Path(os.getenv(
+        "AISCALPER_VIDEO_INPUT_PATH",
+        str(Path(os.getenv("RUNNER_TEMP", "/tmp")) / "aiscalper-daily-video-input.json"),
+    ))
+    private_path.parent.mkdir(parents=True, exist_ok=True)
+    private_path.write_text(
+        json.dumps(report, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
     )
 
     output_dir = Path(os.getenv("AISCALPER_PUBLIC_REPORT_DIR", "reports/daily"))
     output_dir.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps(report, indent=2, sort_keys=True) + "\n"
-    (output_dir / "latest.json").write_text(payload, encoding="utf-8")
+    public_payload = json.dumps(public_repository_view(report), indent=2, sort_keys=True) + "\n"
+    (output_dir / "latest.json").write_text(public_payload, encoding="utf-8")
     dated = output_dir / f'{report["report_date_new_york"]}.json'
-    dated.write_text(payload, encoding="utf-8")
+    dated.write_text(public_payload, encoding="utf-8")
 
     LOG.info(
-        "Wrote public paper brief: screened=%d candidates=%d filled_entries=%d "
-        "open_positions=%d ledger_available=%s.",
+        "Built paper journal snapshot: screened=%d candidates=%d filled_entries=%d "
+        "bot_open_positions=%d ledger_available=%s publication_eligible=%s.",
         report["screened_headlines"],
         report["passed_news_gate"],
         report["journal"]["filled_entries_today"],
-        report["journal"]["open_positions"],
+        report["journal"]["bot_open_positions"],
         report["journal"]["ledger_available"],
+        report["publication_eligible"],
     )
     return 0
 
