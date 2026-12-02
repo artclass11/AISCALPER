@@ -18,3 +18,6 @@ trading/state/*.tmp
 .DS_Store
 Thumbs.db
 .vscode/
+
+# Local persistent runtime state (never commit)
+data/
