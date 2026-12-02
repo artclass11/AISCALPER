@@ -131,7 +131,7 @@ On an always-on Linux VPS:
     docker compose ps
     docker compose logs -f aiscalper
 
-Never commit or share `.env`. The persistent Docker volume stores `trades.enc`; back it up securely and keep a separate secure backup of the Fernet key. If migrating the previous encrypted ledger, copy it into the volume before starting and retain the same key. Missing or invalid credentials/key cause a fail-closed startup.
+Never commit or share `.env`. The persistent Docker volume stores `trades.enc`; back it up securely and keep a separate secure backup of the Fernet key. Create the local `data/` directory before starting. Only copy the previous encrypted ledger to `data/trades.enc` if you possess the exact original valid Fernet key; otherwise start with a new ledger and do not claim the old state was recovered. Missing or invalid credentials/key cause a fail-closed startup.
 
 Useful operations:
 
