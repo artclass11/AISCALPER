@@ -51,6 +51,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
+          set +e
           ssh -F /dev/null \
             -i "$HOME/.ssh/aiscalper_vps" \
             -o IdentitiesOnly=yes \
@@ -61,3 +62,29 @@ jobs:
             -o ConnectTimeout=15 \
             -p "$VPS_SSH_PORT" \
             "$VPS_USER@$VPS_HOST" 'bash -s' < deploy/vps/deploy.sh
+          deploy_status=$?
+          set -e
+
+          if [[ "$deploy_status" -eq 20 ]]; then
+            echo "::notice::VPS checkout prepared. Add Alpaca PAPER credentials and the Fernet key to ~/AISCALPER/.env on the server, then rerun this workflow. The bot has not started."
+            {
+              echo "## VPS prepared — configuration required"
+              echo ""
+              echo "The repository checkout and protected .env template were created on the VPS."
+              echo ""
+              echo "**The trading daemon has not been started.** SSH to the VPS, fill in `~/AISCALPER/.env` with Alpaca PAPER credentials and a generated Fernet key, then rerun this workflow."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if [[ "$deploy_status" -ne 0 ]]; then
+            exit "$deploy_status"
+          fi
+
+          {
+            echo "## AISCALPER VPS deployment passed"
+            echo ""
+            echo "The image was built, the container was started, and the local health endpoint responded."
+            echo ""
+            echo "This confirms container health only. Check the service logs and Alpaca Paper Trading dashboard to verify broker authentication and paper-account activity."
+          } >> "$GITHUB_STEP_SUMMARY"
