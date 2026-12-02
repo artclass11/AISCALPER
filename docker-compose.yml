@@ -1,0 +1,35 @@
+services:
+  aiscalper:
+    build: .
+    container_name: aiscalper
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      AISCALPER_STATE_PATH: /data/trades.enc
+      AISCALPER_LOCK_PATH: /data/aiscalper.lock
+      AISCALPER_HEARTBEAT_PATH: /tmp/aiscalper-heartbeat
+      AISCALPER_POLL_SECONDS: ${AISCALPER_POLL_SECONDS:-120}
+      AISCALPER_MAX_BACKOFF_SECONDS: ${AISCALPER_MAX_BACKOFF_SECONDS:-900}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    volumes:
+      - aiscalper-data:/data
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import os,time,sys; p='/tmp/aiscalper-heartbeat'; sys.exit(0 if os.path.exists(p) and time.time()-os.path.getmtime(p)<600 else 1)"
+      interval: 2m
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    stop_grace_period: 45s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+volumes:
+  aiscalper-data:
