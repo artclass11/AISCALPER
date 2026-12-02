@@ -34,9 +34,11 @@ jobs:
         run: PYTHONPATH=trading python -m unittest discover -s trading/tests -v
       - name: Compile Python
         run: python -m compileall -q trading/aiscalper trading/tests
-      - name: Validate VPS deployment script
+      - name: Validate optional VPS deployment script
         run: bash -n deploy/vps/deploy.sh
       - name: Validate Docker Compose configuration
         run: cp .env.example .env && docker compose config --quiet
+      - name: Validate cloud workflow YAML
+        run: python -c "import yaml; yaml.safe_load(open('.github/workflows/aiscalper-cloud.yml', encoding='utf-8'))"
       - name: Build runtime container
         run: docker build --tag aiscalper:ci .
