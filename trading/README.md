@@ -1,140 +1,104 @@
-# AISCALPER — Alpaca Paper Trading Engine
+# AISCALPER — continuous paper-trading research agent
 
-AISCALPER is a conservative, news-driven **paper-only** equity trading bot. Its recommended cloud deployment is a five-minute GitHub Actions cycle; an optional Dockerized VPS daemon is available for a genuinely persistent process.
+AISCALPER continuously discovers market-moving news and records catalyst analysis for US-listed stocks and ETFs. It runs in Docker on an always-on Linux host, monitors outside market hours, and only considers new entries when Alpaca confirms the US regular equity session is open.
 
-> **Hard safety boundary:** the broker URL is fixed in source to https://paper-api.alpaca.markets. There is no live endpoint setting or live-trading switch. Do not fork this project and replace the URL with a live endpoint without a separate security review.
+> **Hard safety boundary:** the broker trading URL is fixed in source to `https://paper-api.alpaca.markets`. This repository has no live endpoint setting or live-trading switch. Do not change that boundary without a separate security, regulatory and operational review.
 
-## Strategy and risk limits
+## How the agent analyses events
 
-- US-listed stocks and ETFs; long and short.
-- Maximum **4 submitted entry orders per New York trading day**. Zero trades is valid; no minimum quota is enforced. Zero trades is the correct outcome when no event qualifies.
-- Maximum **4 concurrent positions**.
-- Maximum notional of **USD 2,000 per trade**.
-- Risk sizing is capped at **0.10% of account equity per position** using the configured 3% trailing distance, then further capped at USD 2,000. Six fully utilized position risk budgets represent 0.60% nominal planned risk before gaps, slippage, liquidity changes or stop execution effects; losses are not guaranteed to stay within that estimate.
-- Only news published in the last 24 hours is considered.
-- Rules-based impact score must be at least 8/10. The event must be directional, corroborated by at least two recognized news publishers, and include a linked official/primary source.
-- No rumours, social-media claims, routine analyst notes, stale headlines, or mixed/ambiguous catalysts.
-- Price confirmation requires fresh IEX quotes, average daily dollar volume of at least USD 25 million, spread no wider than 0.20%, recent volume expansion, and price/trend confirmation relative to intraday VWAP.
-- Short entries require Alpaca to confirm the asset is both shortable and easy-to-borrow.
-- Entries are DAY limit orders. The bot does not chase unfilled orders.
-- Every confirmed fill receives a native Alpaca 3% GTC trailing stop. The broker-managed trailing order follows the position's high-water mark without requiring the GitHub runner to be online. Long positions use a sell stop; shorts use a buy-to-cover stop. If protection cannot be verified, the bot attempts an immediate paper close and halts new entries.
-- It will skip a day rather than force a trade when no candidate passes.
+The current engine is deterministic and rules-based, not a connected LLM. A qualifying event must be directional, published within the last 24 hours, score at least 8/10 under the event rules, be corroborated by at least two recognized independent news publishers, and include a linked primary source. Rumours, ambiguous headlines, mixed catalysts and unsupported event types are rejected.
 
-The impact score is a transparent rules-based event-quality score, **not an AI-calibrated probability of profit or a win-rate estimate**. A 3% native trailing stop is a fixed-distance trailing mechanism, not a promise to maximize profit or guarantee an exit price. Alpaca documents that trailing stops do not trigger outside regular market hours.
+Before entry, the agent checks fresh IEX quotes, bid/ask spread, average daily dollar volume, volume expansion, intraday VWAP and short-term trend. The asset must be active and tradable. Short entries require Alpaca to confirm the asset is shortable and easy-to-borrow. Entries are DAY limit orders and are not chased after the bounded fill wait.
 
-## Strategy research and improvement
+A deduplicated catalyst journal is stored in the encrypted ledger. It records the symbol, direction, event category, rules-based impact score, headline, publication time, first/last observation times, observation count, publishers and primary-source URLs. The local `/research` endpoint exposes the most recent 25 discovered candidates.
 
-AISCALPER records the catalyst category, direction, impact score, source set, VWAP/trend/volume confirmation, verified fills, exit fills and realized P/L in its encrypted ledger. Daily X reports expose the account and strategy outcomes so performance can be evaluated against actual paper fills.
+## Risk limits
 
-The current entry logic is deliberately rules-based. It does **not** claim to have discovered a profitable AI model, estimate calibrated trade-success probabilities, or automatically promote a new model from a small sample. Strategy variants should be compared with time-ordered, walk-forward tests, realistic spread/fees/slippage assumptions and an untouched out-of-sample period before any live-market use is considered. Paper-only operation remains the default.
+- Maximum **4 submitted entries per New York trading day**. This is a hard cap, not a target or quota; zero trades is valid.
+- Maximum **4 concurrent positions**, long or short where borrow is confirmed.
+- Maximum **USD 2,000 position notional**.
+- Planned risk sizing is capped at **0.10% of account equity per position** using the configured 3% trailing distance, then further capped by position notional. Four full position risk budgets represent 0.40% nominal planned risk before gaps, slippage, liquidity changes or stop execution effects. Losses are not guaranteed to stay within that estimate.
+- Every confirmed fill must receive a verified broker-managed 3% GTC trailing stop. If protection cannot be verified, the system attempts a paper close and halts new entries.
+- Untracked positions, orphan orders, unresolved cancels and unverified fills block further entries until reconciled.
 
-## GitHub cloud execution
+An 8/10 event score is **not** a probability of success. Trailing stops do not guarantee an exit price or maximum loss. Alpaca documents that trailing stops do not trigger outside regular market hours, so overnight protection is not guaranteed by this mechanism.
 
-Workflow: .github/workflows/aiscalper-github-runner.yml
+## 24/7 runtime and recovery
 
-The cloud runner starts one news-analysis and paper-trading cycle every five minutes, including nights and weekends for news analysis. Each job is short-lived (eight-minute timeout) and exits after one engine cycle. Alpaca's market clock remains the hard boundary for entries, and broker-native GTC trailing stops remain attached between runner jobs.
+The daemon runs continuously and polls Alpaca news every **120 seconds** by default, including weekends and US market holidays. It reconciles account state and protective orders on each cycle. Trading is gated by Alpaca's market clock; it does not submit new entries while the market is closed.
 
-GitHub scheduling is best-effort, not a VPS guarantee. Runs may be delayed or dropped under load, the process is not resident between jobs, and public-repository schedules can be disabled after 60 days without repository activity. Read docs/GITHUB_CLOUD_RUNNER.md for setup and operating limits.
+- A singleton file lock prevents a second daemon sharing the same state volume from starting.
+- Each broker cycle runs in a child process with a hard timeout. A timed-out cycle terminates the daemon process so Docker's restart policy can recover it.
+- Failed cycles use bounded exponential backoff; successful cycles reset the delay.
+- The encrypted state file lives in a persistent Docker volume, not in Git history.
+- Health/readiness and diagnostics are available on localhost: `/health`, `/ready`, `/status`, and `/research`.
+- GitHub Actions performs tests, compilation, Compose validation and container builds only. It does not submit broker orders.
 
-Workflow cycles are serialized with the manual paper-cycle workflow. The encrypted ledger is committed only when its decrypted contents change, avoiding an unnecessary Git commit for every quiet poll. Do not run the optional VPS daemon at the same time as this GitHub workflow.
+This is a polling system, not a tick-level or high-frequency execution service. GitHub Actions alone cannot host a permanent process; an always-on VPS or Linux computer is required.
 
-## Required GitHub Actions secrets
+## Deploy on an always-on Linux host
 
-Open **Repository → Settings → Secrets and variables → Actions → New repository secret** and add:
+Install Docker Engine and the Docker Compose v2 plugin, then:
 
-| Secret | Purpose |
-| --- | --- |
-| APCA_API_KEY_ID | Alpaca **paper** API key |
-| APCA_API_SECRET_KEY | Alpaca **paper** API secret |
-| AISCALPER_STATE_KEY | Fernet encryption key for persistent state |
-| BUFFER_API_KEY | Buffer account API key for posting to your connected X channel (optional) |
+```bash
+git clone https://github.com/artclass11/AISCALPER.git
+cd AISCALPER
+cp .env.example .env
+```
 
-Generate an encryption key locally with:
+Create API credentials from the Alpaca **Paper Trading** dashboard. Generate a new encryption key:
 
-    python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```bash
+python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
 
-Store the output as AISCALPER_STATE_KEY. Keep a secure backup of this key; without it the encrypted state cannot be recovered and the bot deliberately refuses to trade. Never place keys in source files, commits, issues, or chat messages.
+Edit `.env` and replace `APCA_API_KEY_ID`, `APCA_API_SECRET_KEY`, and `AISCALPER_STATE_KEY`. Never commit or share the file. Keep a separate secure backup of the Fernet key; losing it makes the encrypted ledger unrecoverable. Leave `BUFFER_API_KEY` blank to disable X reporting.
 
-Use credentials created for Alpaca's **paper** account. This workflow does not use or require live-trading credentials.
+Enable Docker at host boot and start:
 
-## Buffer X trade reports and daily strategy journal
+```bash
+sudo systemctl enable --now docker
+docker compose up -d --build
+docker compose ps
+docker compose logs -f aiscalper
+```
 
-AISCALPER publishes through Buffer to the connected X channel **amorder11**; it does not call X directly.
+Verify service status:
 
-When Alpaca confirms a fully closed trade, one queued post includes:
-- symbol and long/short direction;
-- verified average entry and exit fill prices;
-- gross realized P/L before fees and return percentage;
-- catalyst headline, impact score, source-based logic and VWAP/trend/volume confirmation;
-- the account equity, cash and buying power snapshot captured when the exit is reconciled.
+```bash
+curl -fsS http://127.0.0.1:8080/health
+curl -i http://127.0.0.1:8080/ready
+curl -fsS http://127.0.0.1:8080/status
+curl -fsS http://127.0.0.1:8080/research
+```
 
-After 16:05 New York time, the bot records and queues at most one daily journal entry per trading date. It includes current account equity, cash and buying power; verified same-day gross realized P/L and win/loss count; open position count and summed unrealized P/L; plus the fixed strategy rules. A daily report is stored in the encrypted ledger before publishing, preventing duplicate queue submissions across scheduled cycles.
+- `/health` checks daemon liveness and cycle freshness.
+- `/ready` returns HTTP 200 after a successful broker cycle; it returns 503 during startup or after a failed/safety-halted cycle.
+- `/status` returns non-secret service counters and last-cycle metadata.
+- `/research` returns the latest 25 deduplicated catalyst analyses.
 
-Buffer adds posts to the channel's next available queue slot and publishes automatically. A Buffer queue acknowledgment is not proof that X has published the post. A confirmed Buffer response stores the post ID and scheduled time. An ambiguous timeout is marked for reconciliation rather than blindly retried, to avoid duplicate posts. Verify final delivery in Buffer/X.
+The health port is bound to `127.0.0.1` only. Use SSH tunnelling for remote access:
 
-To enable publishing:
+```bash
+ssh -L 8080:127.0.0.1:8080 YOUR_USER@YOUR_SERVER
+```
 
-1. In Buffer, open **Settings → API** and create an API key.
-2. Add it to this GitHub repository as the Actions secret BUFFER_API_KEY.
-3. Keep the connected X channel **amorder11** active and its posting queue unpaused.
+The persistent Docker volume stores the encrypted ledger. Back up that volume and the Fernet key separately. Do not use `docker compose down -v` unless you intentionally want to delete the ledger. Start with a new volume unless you can authenticate an existing encrypted file with its original key.
 
-The Buffer API key is account-level and can access the organizations and channels available to that Buffer account. Keep it private and store it only in GitHub Actions Secrets. Do not add X developer API credentials; this integration does not use them.
+## Monitoring and maintenance
 
-## Local validation
+```bash
+docker compose ps
+docker compose logs --since=2h aiscalper
+docker compose restart aiscalper
+docker compose up -d --build
+docker compose down
+```
 
-From the repository root:
+Run only one active daemon against a paper account. Do not run a second trading process or workflow against the same Alpaca account. Check Alpaca Paper Trading for authoritative order and position state. A Buffer queue acknowledgment is not proof of final X publication.
 
-    python -m pip install -r trading/requirements.txt
-    PYTHONPATH=trading python -m unittest discover -s trading/tests -v
-    python -m compileall -q trading/aiscalper trading/tests
+## Research discipline and limitations
 
-To run a local paper cycle, set the same environment variables used by GitHub Actions, then run:
+This version does not use a paid AI model or claim to be generative-AI powered. The news classifier and trade filters are explicit rules. Strategy changes should be evaluated with time-ordered walk-forward tests, realistic spread/fee/slippage assumptions and an untouched out-of-sample period. Paper trading is not proof of live profitability.
 
-    PYTHONPATH=trading python -m aiscalper.engine
-
-Do not commit a local .env file or API credentials.
-
-## Runtime state and audit
-
-trading/state/trades.enc is encrypted with Fernet and committed by the workflow after each run. It stores open trade references, verified fills, processed news event IDs, realized P/L, daily account snapshots and Buffer-post reconciliation status. The key stays in GitHub Actions Secrets, not in this public repository.
-
-Logs and state distinguish:
-- submitted entry orders from filled positions;
-- active trailing stops from rejected/missing protection;
-- realized P/L from unverified or manually closed positions;
-- Buffer posts accepted into the queue from posts that need reconciliation;
-- one daily account report per New York calendar date.
-
-A manual close or unexpected order state is not silently treated as a successful bot exit. Reconcile it before relying on its P/L report.
-
-## Disclaimer
-
-This is experimental software for simulated paper trading, not investment advice. Paper fills can differ from live fills. A trailing stop does not guarantee its trigger price or profit. Verify every order, position and Buffer delivery in the relevant provider dashboard.
-
-## 24/7 Docker VPS deployment
-
-The daemon runs continuously and polls every 120 seconds by default. It scans news outside market hours but never submits entries unless Alpaca reports the US market open. A failed cycle uses bounded exponential backoff; the container restarts automatically after process or host restarts. A filesystem lock prevents two daemon processes sharing the same data volume from running concurrently.
-
-On an always-on Linux VPS:
-
-    git clone https://github.com/artclass11/AISCALPER.git
-    cd AISCALPER
-    cp .env.example .env
-    # Edit .env locally; use Alpaca PAPER keys only.
-    python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-    # Put the generated value in AISCALPER_STATE_KEY in .env.
-    docker compose up -d --build
-    docker compose ps
-    docker compose logs -f aiscalper
-
-Never commit or share `.env`. The persistent Docker volume stores `trades.enc`; back it up securely and keep a separate secure backup of the Fernet key. Compose creates a managed persistent Docker volume. Start with a new volume unless you have verified the exact original Fernet key for the existing encrypted ledger; never claim an unreadable ledger was recovered. Missing or invalid credentials/key cause a fail-closed startup.
-
-Useful operations:
-
-    docker compose restart aiscalper
-    docker compose logs --tail=200 aiscalper
-    docker compose down
-
-Do not use `docker compose down -v` unless you intentionally want to delete the persistent encrypted trading ledger. Do not start a second GitHub-hosted trading cycle while this daemon is active.
-
-The current news/event scoring is deterministic and rules-based. It is not a connected generative-AI model. A separate, validated model integration is required before describing this system as LLM-powered.
+This software is experimental paper-trading research, not investment advice or a profit guarantee. Paper fills, stop behavior and simulated returns can differ materially from live execution.
