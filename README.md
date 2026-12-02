@@ -14,13 +14,19 @@ AISCALPER screens high-impact US-equity news, requires independent publisher cor
 
 ## Automation and public research journal
 
-A Dockerized VPS daemon scans news every two minutes, 24/7, while Alpaca's market clock blocks order entry outside US regular trading hours. GitHub Actions runs tests on changes; its trading job is no longer scheduled. Filled positions receive broker-managed 3% GTC trailing stops. The encrypted ledger reconciles orders, fills, exits and realized P/L.
+GitHub Actions runs one news-analysis and paper-trading cycle every five minutes as a best-effort scheduled cloud runner. It is not a persistent VPS process; scheduled starts can be delayed or dropped. Alpaca's market clock blocks order entry outside US regular trading hours. Filled positions receive broker-managed 3% GTC trailing stops. The encrypted ledger reconciles orders, fills, exits and realized P/L.
 
 Through the configured Buffer X channel, AISCALPER queues:
 - one factual post when a trade is fully closed and its exit fill is verified;
 - one daily post after the US regular session with current account equity, cash, buying power, closed-trade win/loss count, gross realized P/L, open positions, unrealized P/L and the strategy logic.
 
 This is a public **paper-trading research journal**, not a profit promise. The 8/10 impact score is not a calibrated probability of winning. Strategy changes must be tested with cost-aware, out-of-sample results before promotion.
+
+## GitHub cloud runner
+
+Configure the required GitHub Actions secrets and set the repository variable AISCALPER_ENABLE_GITHUB_PAPER_CYCLE to true to activate the five-minute scheduled paper cycles. Full setup and limitations: [docs/GITHUB_CLOUD_RUNNER.md](docs/GITHUB_CLOUD_RUNNER.md).
+
+GitHub-hosted jobs are short-lived and best-effort, not an always-on VPS. Schedules can be delayed or skipped. The workflow validates Alpaca paper credentials and the encrypted-state key before running; no live trading endpoint exists.
 
 ## Setup
 
