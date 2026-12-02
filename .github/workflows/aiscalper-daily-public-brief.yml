@@ -58,14 +58,21 @@ jobs:
         shell: bash
         env:
           ASET_DISPATCH_TOKEN: ${{ secrets.ASET_DISPATCH_TOKEN }}
+          ASET_DISPATCH_ENCRYPTION_KEY: ${{ secrets.ASET_DISPATCH_ENCRYPTION_KEY }}
         run: |
           set -Eeuo pipefail
-          if [[ -z "${ASET_DISPATCH_TOKEN}" ]]; then
+          if [[ -z "${ASET_DISPATCH_TOKEN}" || -z "${ASET_DISPATCH_ENCRYPTION_KEY}" ]]; then
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::ASET_DISPATCH_TOKEN is missing; the market snapshot can be built, but the ASET video workflow cannot be triggered."
-          else
-            echo "ready=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::ASET dispatch token or shared encryption key is missing; the market snapshot can be built, but no private video payload is sent."
+            exit 0
           fi
+          python - <<'PY'
+          import os
+          from cryptography.fernet import Fernet
+          Fernet(os.environ["ASET_DISPATCH_ENCRYPTION_KEY"].encode())
+          print("Shared dispatch encryption key format validated.")
+          PY
+          echo "ready=true" >> "$GITHUB_OUTPUT"
 
       - name: Set up Python
         if: steps.preflight.outputs.ready == 'true'
@@ -127,19 +134,27 @@ jobs:
         if: steps.preflight.outputs.ready == 'true' && steps.dispatch-preflight.outputs.ready == 'true'
         env:
           ASET_DISPATCH_TOKEN: ${{ secrets.ASET_DISPATCH_TOKEN }}
+          ASET_DISPATCH_ENCRYPTION_KEY: ${{ secrets.ASET_DISPATCH_ENCRYPTION_KEY }}
           AISCALPER_VIDEO_INPUT_PATH: ${{ runner.temp }}/aiscalper-daily-video-input.json
         run: |
           python - <<'PY'
           import json
           import os
+          from cryptography.fernet import Fernet
           from urllib.request import Request, urlopen
 
           with open(os.environ["AISCALPER_VIDEO_INPUT_PATH"], encoding="utf-8") as handle:
               brief = json.load(handle)
 
+          # Repository-dispatch event metadata is not a private storage service.
+          # Encrypt balances and trade-level data before it leaves this runner.
+          cipher = Fernet(os.environ["ASET_DISPATCH_ENCRYPTION_KEY"].encode())
+          encrypted_brief = cipher.encrypt(
+              json.dumps(brief, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+          ).decode("ascii")
           payload = json.dumps({
               "event_type": "aiscalper_daily_journal",
-              "client_payload": {"brief": brief},
+              "client_payload": {"brief_encrypted": encrypted_brief},
           }).encode("utf-8")
           request = Request(
               "https://api.github.com/repos/artclass11/ASET-MEDIA/dispatches",
