@@ -98,10 +98,10 @@ def build_entry_tweet(trade: dict[str, Any]) -> str:
     fill_line = f"Filled {quantity:g} shares @ ${entry_price:.2f}"
     protection_line = f"{TRAIL_PERCENT:.1f}% native trailing stop verified"
     footer = "Paper account only. Not investment advice."
-    fixed = "\\n".join((header, fill_line, protection_line, footer))
+    fixed = "\n".join((header, fill_line, protection_line, footer))
     logic = f"News logic {score}/10 ({category}): {headline}"
     logic = logic[:max(0, 280 - len(fixed) - 1)]
-    result = "\\n".join((header, fill_line, protection_line, logic, footer))
+    result = "\n".join((header, fill_line, protection_line, logic, footer))
     return result[:280]
 
 
