@@ -2,7 +2,7 @@ name: AISCALPER Daily Public Market Brief
 
 on:
   schedule:
-    - cron: "30 5 * * *"
+    - cron: "0 8 * * *"
       timezone: "Asia/Kolkata"
   workflow_dispatch:
 
@@ -15,13 +15,14 @@ concurrency:
 
 jobs:
   publish-brief:
-    name: Build a public-safe daily research snapshot
+    name: Build paper journal snapshot and trigger ASET Shorts
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 10
     env:
       PYTHONPATH: trading
       AISCALPER_STATE_PATH: trading/state/trades.enc
       AISCALPER_PUBLIC_REPORT_DIR: reports/daily
+      AISCALPER_VIDEO_INPUT_PATH: ${{ runner.temp }}/aiscalper-daily-video-input.json
       LOG_LEVEL: INFO
 
     steps:
@@ -31,7 +32,7 @@ jobs:
           ref: main
           persist-credentials: true
 
-      - name: Check required Actions secrets
+      - name: Check required paper-account and state secrets
         id: preflight
         shell: bash
         env:
@@ -46,10 +47,25 @@ jobs:
           done
           if (( ${#missing[@]} > 0 )); then
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Missing required paper-account or state secrets; public brief skipped."
+            echo "::notice::Missing required paper-account or state secrets; brief skipped."
             exit 0
           fi
           echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Check ASET dispatch credential
+        id: dispatch-preflight
+        if: steps.preflight.outputs.ready == 'true'
+        shell: bash
+        env:
+          ASET_DISPATCH_TOKEN: ${{ secrets.ASET_DISPATCH_TOKEN }}
+        run: |
+          set -Eeuo pipefail
+          if [[ -z "${ASET_DISPATCH_TOKEN}" ]]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::ASET_DISPATCH_TOKEN is missing; the market snapshot can be built, but the ASET video workflow cannot be triggered."
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Set up Python
         if: steps.preflight.outputs.ready == 'true'
@@ -84,7 +100,7 @@ jobs:
           restore-keys: |
             aiscalper-ledger-v1-
 
-      - name: Generate sanitized market brief
+      - name: Generate the verified paper journal snapshot
         if: steps.preflight.outputs.ready == 'true'
         env:
           APCA_API_KEY_ID: ${{ secrets.ALPACA_PAPER_API_KEY }}
@@ -92,7 +108,7 @@ jobs:
           AISCALPER_STATE_KEY: ${{ secrets.AISCALPER_STATE_KEY }}
         run: python -m aiscalper.public_brief
 
-      - name: Commit only public-safe report files
+      - name: Commit only the redacted research report
         if: steps.preflight.outputs.ready == 'true'
         shell: bash
         run: |
@@ -101,8 +117,43 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add reports/daily/latest.json reports/daily/*.json
           if git diff --cached --quiet; then
-            echo "Public brief is unchanged; no commit needed."
+            echo "Redacted public research brief is unchanged; no commit needed."
           else
-            git commit -m "chore(aiscalper): publish daily paper research brief"
+            git commit -m "chore(aiscalper): publish redacted daily research brief"
             git push origin HEAD:main
           fi
+
+      - name: Dispatch private journal payload to ASET-MEDIA
+        if: steps.preflight.outputs.ready == 'true' && steps.dispatch-preflight.outputs.ready == 'true'
+        env:
+          ASET_DISPATCH_TOKEN: ${{ secrets.ASET_DISPATCH_TOKEN }}
+          AISCALPER_VIDEO_INPUT_PATH: ${{ runner.temp }}/aiscalper-daily-video-input.json
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from urllib.request import Request, urlopen
+
+          with open(os.environ["AISCALPER_VIDEO_INPUT_PATH"], encoding="utf-8") as handle:
+              brief = json.load(handle)
+
+          payload = json.dumps({
+              "event_type": "aiscalper_daily_journal",
+              "client_payload": {"brief": brief},
+          }).encode("utf-8")
+          request = Request(
+              "https://api.github.com/repos/artclass11/ASET-MEDIA/dispatches",
+              data=payload,
+              method="POST",
+              headers={
+                  "Accept": "application/vnd.github+json",
+                  "Authorization": "Bearer " + os.environ["ASET_DISPATCH_TOKEN"],
+                  "X-GitHub-Api-Version": "2022-11-28",
+                  "Content-Type": "application/json",
+              },
+          )
+          with urlopen(request, timeout=30) as response:
+              if response.status != 204:
+                  raise RuntimeError(f"GitHub repository_dispatch returned HTTP {response.status}")
+          print("Private AISCALPER journal event accepted by ASET-MEDIA.")
+          PY
