@@ -195,6 +195,7 @@ def build_public_brief(
             "ledger_available": bool(ledger_available),
             "filled_entries_today": filled_entries,
             "bot_open_positions": len(active_video_trades),
+            "open_positions": len(active_video_trades),
             "closed_trades_today": len(closed_today) if ledger_available else None,
             "wins_today": sum((_number(t.get("realized_pnl")) or 0) > 0 for t in closed_today) if ledger_available else None,
             "losses_today": sum((_number(t.get("realized_pnl")) or 0) < 0 for t in closed_today) if ledger_available else None,
