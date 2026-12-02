@@ -1,14 +1,14 @@
 # AISCALPER — Alpaca Paper Trading Engine
 
-AISCALPER is a conservative, news-driven **paper-only** equity trading bot. It runs from GitHub Actions on GitHub-hosted runners, so a personal laptop does not need to be on.
+AISCALPER is a conservative, news-driven **paper-only** equity trading bot. Its continuous runtime is a Dockerized VPS daemon; GitHub Actions is used for CI and controlled diagnostics.
 
 > **Hard safety boundary:** the broker URL is fixed in source to https://paper-api.alpaca.markets. There is no live endpoint setting or live-trading switch. Do not fork this project and replace the URL with a live endpoint without a separate security review.
 
 ## Strategy and risk limits
 
 - US-listed stocks and ETFs; long and short.
-- Maximum **10 submitted entry orders per New York trading day**. Four entries is an activity target for research, **not a minimum quota**. Zero trades is the correct outcome when no event qualifies.
-- Maximum **6 concurrent positions**.
+- Maximum **4 submitted entry orders per New York trading day**. Zero trades is valid; no minimum quota is enforced. Zero trades is the correct outcome when no event qualifies.
+- Maximum **4 concurrent positions**.
 - Maximum notional of **USD 2,000 per trade**.
 - Risk sizing is capped at **0.10% of account equity per position** using the configured 3% trailing distance, then further capped at USD 2,000. Six fully utilized position risk budgets represent 0.60% nominal planned risk before gaps, slippage, liquidity changes or stop execution effects; losses are not guaranteed to stay within that estimate.
 - Only news published in the last 24 hours is considered.
@@ -33,14 +33,14 @@ The current entry logic is deliberately rules-based. It does **not** claim to ha
 The workflow at .github/workflows/aiscalper-paper.yml:
 
 - Runs unit tests and Python compilation on pushes and pull requests.
-- Runs the paper trading cycle on a GitHub-hosted runner every 15 minutes during a broad UTC weekday window that covers US regular market hours in both standard time and daylight time.
+- The VPS daemon scans news every two minutes, 24/7. It submits orders only when Alpaca's market clock confirms the US market is open.
 - Checks Alpaca's market clock before any entry. It does not queue entries when the market is closed, on weekends, or on US market holidays.
-- Supports a manual workflow_dispatch.
+- GitHub Actions does not run a competing scheduled trading cycle.
 - Serializes runs to prevent overlapping trading cycles.
 - Reconciles existing positions and verifies protective stops before allowing new entries.
 - Persists its runtime ledger as an encrypted file in this repository.
 
-GitHub scheduled jobs are best-effort and can start late. This is a periodic 15-minute strategy runner, not a millisecond market-data execution service. Alpaca trailing stops are native broker orders, but Alpaca documents that trailing stops do not trigger outside regular market hours.
+The daemon is a polling system, not a millisecond market-data execution service. Alpaca trailing stops are native broker orders, but they do not trigger outside regular market hours.
 
 ## Required GitHub Actions secrets
 
@@ -114,3 +114,31 @@ A manual close or unexpected order state is not silently treated as a successful
 ## Disclaimer
 
 This is experimental software for simulated paper trading, not investment advice. Paper fills can differ from live fills. A trailing stop does not guarantee its trigger price or profit. Verify every order, position and Buffer delivery in the relevant provider dashboard.
+
+## 24/7 Docker VPS deployment
+
+The daemon runs continuously and polls every 120 seconds by default. It scans news outside market hours but never submits entries unless Alpaca reports the US market open. A failed cycle uses bounded exponential backoff; the container restarts automatically after process or host restarts. A filesystem lock prevents two daemon processes sharing the same data volume from running concurrently.
+
+On an always-on Linux VPS:
+
+    git clone https://github.com/artclass11/AISCALPER.git
+    cd AISCALPER
+    cp .env.example .env
+    # Edit .env locally; use Alpaca PAPER keys only.
+    python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+    # Put the generated value in AISCALPER_STATE_KEY in .env.
+    docker compose up -d --build
+    docker compose ps
+    docker compose logs -f aiscalper
+
+Never commit or share `.env`. The persistent Docker volume stores `trades.enc`; back it up securely and keep a separate secure backup of the Fernet key. If migrating the previous encrypted ledger, copy it into the volume before starting and retain the same key. Missing or invalid credentials/key cause a fail-closed startup.
+
+Useful operations:
+
+    docker compose restart aiscalper
+    docker compose logs --tail=200 aiscalper
+    docker compose down
+
+Do not use `docker compose down -v` unless you intentionally want to delete the persistent encrypted trading ledger. Do not start a second GitHub-hosted trading cycle while this daemon is active.
+
+The current news/event scoring is deterministic and rules-based. It is not a connected generative-AI model. A separate, validated model integration is required before describing this system as LLM-powered.
