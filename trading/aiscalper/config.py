@@ -13,8 +13,8 @@ EMERGENCY_PREFIX = BOT_PREFIX + "emergency-"
 # 4 entries/day is a research target, never a quota. The bot may take zero trades
 # when the high-impact-news and market-confirmation gates do not pass.
 TARGET_DAILY_ENTRIES = 4
-MAX_DAILY_ENTRIES = 10
-MAX_CONCURRENT_POSITIONS = 6
+MAX_DAILY_ENTRIES = 4
+MAX_CONCURRENT_POSITIONS = 4
 MAX_POSITION_NOTIONAL = 2_000.0
 TRAIL_PERCENT = 3.0
 RISK_FRACTION = 0.001  # At most 0.10% equity risk per position at the configured trail distance.
