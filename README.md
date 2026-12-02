@@ -37,7 +37,7 @@ The always-on runtime is deployed with Docker Compose. It scans and classifies n
 1. Provision an always-on Linux VPS with Docker Engine and the Docker Compose plugin.
 2. Clone this repository and enter its directory.
 3. Copy `.env.example` to `.env`; add Alpaca PAPER credentials and a locally generated Fernet key. Never commit `.env`.
-4. If migrating an existing encrypted ledger, copy `trading/state/trades.enc` into the Docker volume before first start, and use the same original `AISCALPER_STATE_KEY`.
+4. Create `data/` before first start. Only migrate `trading/state/trades.enc` into `data/trades.enc` if you possess the exact original valid `AISCALPER_STATE_KEY`; otherwise do not copy it or attempt to reuse it.
 5. Start with `docker compose up -d --build`.
 6. Inspect with `docker compose logs -f aiscalper` and `docker compose ps`.
 
