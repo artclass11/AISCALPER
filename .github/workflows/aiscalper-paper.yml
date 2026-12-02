@@ -44,9 +44,9 @@ jobs:
         run: docker build --tag aiscalper:ci .
 
   paper-trading:
-    name: Manual Alpaca paper cycle (VPS owns continuous runtime)
+    name: Manual diagnostic Alpaca paper cycle
     needs: test
-    # Opt in only for isolated diagnostics when the VPS daemon is stopped.
+    # Opt in only for an isolated diagnostic cycle; serialized with the scheduled cloud runner.
     if: ${{ github.event_name == 'workflow_dispatch' && vars.AISCALPER_ENABLE_GITHUB_PAPER_CYCLE == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
