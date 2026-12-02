@@ -3,8 +3,12 @@ name: AISCALPER Paper Trading
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "trading/state/**"
   pull_request:
     branches: [main]
+    paths-ignore:
+      - "trading/state/**"
   workflow_dispatch:
 
 permissions:
