@@ -100,7 +100,7 @@ jobs:
 
       - name: Restore encrypted paper ledger
         if: steps.preflight.outputs.ready == 'true'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: trading/state/trades.enc
           key: aiscalper-ledger-v1-public-brief-${{ github.run_id }}-${{ github.run_attempt }}
