@@ -1,3 +1,25 @@
+# AISCALPER — News Research & Paper Trading
+
+A GitHub-hosted market-news research agent with rules-based analysis and Alpaca paper-trading execution.
+
+<p align="center">
+<a href="https://github.com/artclass11/AISCALPER/archive/refs/heads/main.zip"><img alt="Download Source ZIP" src="https://img.shields.io/badge/Download-Source%20ZIP-1F6FEB?style=for-the-badge"></a>
+<a href="https://github.com/artclass11/AISCALPER/blob/main/docs/GITHUB_ACTIONS_RUNTIME.md"><img alt="Open GitHub Runtime Guide" src="https://img.shields.io/badge/Open-GitHub%20Runtime%20Guide-0F766E?style=for-the-badge"></a>
+<a href="https://github.com/artclass11/AISCALPER/tree/main/trading"><img alt="Open Strategy & Risk" src="https://img.shields.io/badge/Open-Strategy%20%26%20Risk-4B5563?style=for-the-badge"></a>
+<a href="https://www.instagram.com/amormagics/"><img alt="Contact Instagram" src="https://img.shields.io/badge/Contact-Instagram-C13584?style=for-the-badge"></a>
+</p>
+
+**Status:** Paper trading only. GitHub Actions starts bounded scheduled cycles; this is not a permanently running 24/7 server and no live-trading mode exists.
+
+The source ZIP contains project files, not a prebuilt installer. Trading is simulated through the configured paper-trading broker endpoint.
+
+**Interested in acquiring, licensing or partnering on this project?** [Contact @amormagics on Instagram](https://www.instagram.com/amormagics/).
+
+## Project documentation
+
+<details>
+<summary>Open full setup instructions, technical documentation and project details</summary>
+
 # AISCALPER
 
 **Free GitHub-hosted news-research and paper-trading agent for US stocks and ETFs.**
@@ -29,3 +51,6 @@ The Docker daemon and localhost health endpoints remain available for anyone who
 Strategy details, entry gates and risk limits: [trading/README.md](trading/README.md).
 
 This is experimental paper trading, not investment advice or a profit guarantee. Alpaca trailing stops do not trigger outside regular market hours, so overnight protection cannot be assumed.
+
+
+</details>
