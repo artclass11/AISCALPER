@@ -170,7 +170,7 @@ def _score_article_with_reason(
     symbols = [
         str(symbol).upper()
         for symbol in raw_symbols
-        if re.fullmatch(r"[A-Z][A-Z0-9.\\-]{0,9}", str(symbol).upper())
+        if re.fullmatch(r"[A-Z][A-Z0-9.\-]{0,9}", str(symbol).upper())
     ]
     if not symbols:
         return None, "no_valid_ticker_symbols"
