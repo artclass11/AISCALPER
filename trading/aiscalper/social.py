@@ -143,6 +143,10 @@ def build_daily_tweet(report: dict[str, Any]) -> str:
 def _post_buffer_text(text: str, label: str) -> tuple[str, str | None, str | None]:
     api_key = os.getenv("BUFFER_API_KEY", "").strip()
     if not api_key:
+        LOG.warning(
+            "Buffer publishing is disabled for %s: BUFFER_API_KEY is missing from GitHub Actions secrets.",
+            label,
+        )
         return "waiting_for_buffer_credentials", None, None
 
     payload = {
