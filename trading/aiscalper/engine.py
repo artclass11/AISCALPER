@@ -32,7 +32,7 @@ from .config import (
     TRAIL_PERCENT,
 )
 from .news import high_impact_candidates
-from .signals import number, parse_time, size_position, technical_confirmation
+from .signals import number, parse_time, size_position, technical_confirmation_diagnostic
 from .social import (
     publish_pending_closed_trades,
     publish_pending_daily_reports,
@@ -413,18 +413,18 @@ def enter_trade(
     side = candidate["direction"]
     asset = client.asset(symbol)
     if asset.get("status") != "active" or asset.get("tradable") is not True:
-        LOG.info("Skip %s: asset is not active and tradable.", symbol)
+        LOG.info("Candidate rejected: symbol=%s reason=asset_inactive_or_not_tradable.", symbol)
         return False
     if side == "short" and not (
         asset.get("shortable") is True and asset.get("easy_to_borrow") is True
     ):
-        LOG.info("Skip %s: shortable and easy-to-borrow status not confirmed.", symbol)
+        LOG.info("Candidate rejected: symbol=%s reason=short_borrow_not_confirmed.", symbol)
         return False
 
     reference_price = signal["ask"] if side == "long" else signal["bid"]
     qty, limit_price = size_position(number(account.get("equity")), reference_price, side)
     if qty < 1:
-        LOG.info("Skip %s: risk-sized order is below one whole share.", symbol)
+        LOG.info("Candidate rejected: symbol=%s reason=risk_size_below_one_share.", symbol)
         return False
 
     trade_id = hashlib.sha256(
@@ -589,11 +589,12 @@ def run() -> int:
         # News discovery and event analysis run 24/7. The market-clock gate below
         # remains the hard boundary that prevents entries outside US regular hours.
         articles = client.news()
-        candidates = high_impact_candidates(articles)
+        news_diagnostics: dict[str, Any] = {}
+        candidates = high_impact_candidates(articles, diagnostics=news_diagnostics)
         record_research_candidates(state, candidates)
         LOG.info(
-            "24/7 news scan: screened %s articles; %s corroborated high-impact candidates passed.",
-            len(articles), len(candidates),
+            "24/7 news decision funnel: %s",
+            json.dumps(news_diagnostics, sort_keys=True),
         )
 
         if not clock.get("is_open"):
@@ -655,18 +656,32 @@ def run() -> int:
             if daily_entries >= MAX_DAILY_ENTRIES or len(occupied) >= MAX_CONCURRENT_POSITIONS:
                 break
             if candidate["score"] < MIN_IMPACT_SCORE:
+                LOG.info(
+                    "Candidate rejected: symbol=%s reason=impact_score_below_minimum score=%s.",
+                    candidate["symbol"], candidate["score"],
+                )
                 continue
             if candidate["event_id"] in processed:
+                LOG.info(
+                    "Candidate skipped: symbol=%s reason=event_already_processed event_id=%s.",
+                    candidate["symbol"], candidate["event_id"],
+                )
                 continue
             symbol = candidate["symbol"]
-            if symbol in occupied or symbol in open_order_symbols:
+            if symbol in position_symbols:
+                LOG.info("Candidate skipped: symbol=%s reason=position_already_open.", symbol)
+                continue
+            if symbol in open_order_symbols:
+                LOG.info("Candidate skipped: symbol=%s reason=open_order_already_exists.", symbol)
                 continue
 
-            signal = technical_confirmation(client, symbol, candidate["direction"])
+            signal, technical_reason = technical_confirmation_diagnostic(
+                client, symbol, candidate["direction"]
+            )
             if not signal:
                 LOG.info(
-                    "Skip %s: IEX freshness/spread/liquidity/VWAP/trend/volume checks failed.",
-                    symbol,
+                    "Candidate rejected: symbol=%s gate=technical reason=%s.",
+                    symbol, technical_reason,
                 )
                 continue
 
