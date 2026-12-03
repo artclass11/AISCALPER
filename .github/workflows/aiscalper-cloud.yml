@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/aiscalper-cloud.yml"
+      - "trading/aiscalper/social.py"
   # Offset from minute 0 to reduce collisions with the top-of-hour Actions load.
   schedule:
     - cron: "2-59/5 * * * *"
