@@ -132,39 +132,52 @@ def event_direction(text: str, category: str) -> str | None:
     return "long" if positive else "short"
 
 
-def score_article(article: dict[str, Any], now: datetime | None = None) -> dict[str, Any] | None:
+def _score_article_with_reason(
+    article: dict[str, Any], now: datetime | None = None
+) -> tuple[dict[str, Any] | None, str | None]:
     now = now or datetime.now(timezone.utc)
     published = parse_time(article.get("created_at") or article.get("updated_at"))
-    if published is None or now - published > timedelta(hours=MAX_NEWS_AGE_HOURS):
-        return None
+    if published is None:
+        return None, "missing_or_invalid_timestamp"
+    if now - published > timedelta(hours=MAX_NEWS_AGE_HOURS):
+        return None, "article_older_than_24h"
     if published > now + timedelta(minutes=5):
-        return None
+        return None, "future_dated_article"
 
     title = clean_html(str(article.get("headline", "")))
     summary = clean_html(str(article.get("summary", "")))
-    content = clean_html(str(article.get("content", "")))
     text = " ".join((title, summary))
-    if not title or not article.get("symbols"):
-        return None
+    if not title:
+        return None, "missing_headline"
+    raw_symbols = article.get("symbols", [])
+    if not raw_symbols:
+        return None, "missing_symbols"
 
-    matched = [(category, score) for category, score, pattern in IMPACT_RULES if pattern.search(text)]
+    matched = [
+        (category, score)
+        for category, score, pattern in IMPACT_RULES
+        if pattern.search(text)
+    ]
     if not matched:
-        return None
+        return None, "no_high_impact_pattern"
     category, score = max(matched, key=lambda item: item[1])
     direction = event_direction(text, category)
-    if direction is None or score < MIN_IMPACT_SCORE:
-        return None
+    if direction is None:
+        return None, "ambiguous_or_unsupported_direction"
+    if score < MIN_IMPACT_SCORE:
+        return None, "impact_score_below_minimum"
+
+    symbols = [
+        str(symbol).upper()
+        for symbol in raw_symbols
+        if re.fullmatch(r"[A-Z][A-Z0-9.\\-]{0,9}", str(symbol).upper())
+    ]
+    if not symbols:
+        return None, "no_valid_ticker_symbols"
 
     urls = extract_urls(str(article.get("content", "")))
     if article.get("url"):
         urls.add(str(article["url"]))
-    symbols = [
-        str(symbol).upper()
-        for symbol in article.get("symbols", [])
-        if re.fullmatch(r"[A-Z][A-Z0-9.\-]{0,9}", str(symbol).upper())
-    ]
-    if not symbols:
-        return None
     return {
         "category": category,
         "score": score,
@@ -175,8 +188,13 @@ def score_article(article: dict[str, Any], now: datetime | None = None) -> dict[
         "symbols": symbols,
         "source_domain": host_of(str(article.get("url") or "")),
         "urls": sorted(urls),
-    }
+    }, None
 
+
+def score_article(article: dict[str, Any], now: datetime | None = None) -> dict[str, Any] | None:
+    """Return an article only when it passes the unchanged impact and direction gates."""
+    scored, _reason = _score_article_with_reason(article, now)
+    return scored
 
 def _tokens(row: dict[str, Any]) -> set[str]:
     words = re.findall(r"[a-z0-9]{3,}", (row["headline"] + " " + row["summary"]).lower())
@@ -192,13 +210,28 @@ def _similar_event(a: dict[str, Any], b: dict[str, Any]) -> bool:
 
 
 def high_impact_candidates(
-    articles: list[dict[str, Any]], now: datetime | None = None
+    articles: list[dict[str, Any]],
+    now: datetime | None = None,
+    diagnostics: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
+    """Return corroborated candidates and optionally report why articles/events were rejected."""
+    report: dict[str, Any] = {
+        "articles_screened": len(articles),
+        "articles_scored": 0,
+        "article_rejections": {},
+        "event_clusters": 0,
+        "cluster_rejections": {},
+        "candidates": 0,
+    }
     clusters: list[dict[str, Any]] = []
     for article in articles:
-        scored = score_article(article, now)
+        scored, reason = _score_article_with_reason(article, now)
         if not scored:
+            key = reason or "unknown_article_rejection"
+            bucket = report["article_rejections"]
+            bucket[key] = bucket.get(key, 0) + 1
             continue
+        report["articles_scored"] += 1
         for symbol in scored["symbols"]:
             row = {**scored, "symbol": symbol}
             target = None
@@ -220,6 +253,7 @@ def high_impact_candidates(
             target["articles"].append(row)
 
     output = []
+    report["event_clusters"] = len(clusters)
     for group in clusters:
         rows = group["articles"]
         news_domains = {
@@ -229,8 +263,21 @@ def high_impact_candidates(
         primary_urls = sorted({
             url for row in rows for url in row["urls"] if is_primary_url(url)
         })
-        # Fail closed: two independent reputable publishers AND a primary-source URL.
-        if len(news_domains) < 2 or not primary_urls:
+        # Preserve the exact original fail-closed rule; count both failed conditions.
+        rejected = False
+        if len(news_domains) < 2:
+            bucket = report["cluster_rejections"]
+            bucket["fewer_than_two_independent_reputable_publishers"] = (
+                bucket.get("fewer_than_two_independent_reputable_publishers", 0) + 1
+            )
+            rejected = True
+        if not primary_urls:
+            bucket = report["cluster_rejections"]
+            bucket["missing_primary_source_url"] = (
+                bucket.get("missing_primary_source_url", 0) + 1
+            )
+            rejected = True
+        if rejected:
             continue
 
         latest = max(rows, key=lambda row: row["published_at"])
@@ -251,4 +298,10 @@ def high_impact_candidates(
             "source_urls": source_urls,
             "articles_count": len(rows),
         })
-    return sorted(output, key=lambda row: (row["score"], row["published_at"]), reverse=True)
+
+    output = sorted(output, key=lambda row: (row["score"], row["published_at"]), reverse=True)
+    report["candidates"] = len(output)
+    if diagnostics is not None:
+        diagnostics.clear()
+        diagnostics.update(report)
+    return output
