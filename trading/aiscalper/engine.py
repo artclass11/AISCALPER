@@ -653,7 +653,17 @@ def run() -> int:
             occupied = position_symbols | {
                 trade["symbol"] for trade in state["active_trades"]
             }
-            if daily_entries >= MAX_DAILY_ENTRIES or len(occupied) >= MAX_CONCURRENT_POSITIONS:
+            if daily_entries >= MAX_DAILY_ENTRIES:
+                LOG.info(
+                    "Candidate scan stopped: reason=daily_entry_cap_reached entries=%s cap=%s.",
+                    daily_entries, MAX_DAILY_ENTRIES,
+                )
+                break
+            if len(occupied) >= MAX_CONCURRENT_POSITIONS:
+                LOG.info(
+                    "Candidate scan stopped: reason=concurrent_position_cap_reached positions=%s cap=%s.",
+                    len(occupied), MAX_CONCURRENT_POSITIONS,
+                )
                 break
             if candidate["score"] < MIN_IMPACT_SCORE:
                 LOG.info(
@@ -668,8 +678,11 @@ def run() -> int:
                 )
                 continue
             symbol = candidate["symbol"]
-            if symbol in position_symbols:
-                LOG.info("Candidate skipped: symbol=%s reason=position_already_open.", symbol)
+            if symbol in occupied:
+                LOG.info(
+                    "Candidate skipped: symbol=%s reason=position_or_active_trade_already_exists.",
+                    symbol,
+                )
                 continue
             if symbol in open_order_symbols:
                 LOG.info("Candidate skipped: symbol=%s reason=open_order_already_exists.", symbol)
