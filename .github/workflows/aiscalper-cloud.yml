@@ -14,7 +14,6 @@ on:
 
 permissions:
   contents: read
-  actions: write
 
 # Never allow two jobs to trade against the same paper account at once.
 concurrency:
@@ -26,6 +25,9 @@ jobs:
     name: One research and paper-trading cycle
     runs-on: ubuntu-latest
     timeout-minutes: 8
+    outputs:
+      cycle_started_epoch: ${{ steps.cycle.outputs.cycle_started_epoch }}
+      ready: ${{ steps.preflight.outputs.ready }}
     env:
       PYTHONPATH: trading
       AISCALPER_STATE_PATH: trading/state/trades.enc
@@ -207,11 +209,19 @@ jobs:
           print("\n".join(lines))
           PY
 
-      - name: Wait until five minutes after this cycle started
-        if: success() && steps.preflight.outputs.ready == 'true'
+  self-schedule:
+    name: Queue next automated cycle
+    needs: paper-cycle
+    if: needs.paper-cycle.result == 'success' && needs.paper-cycle.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      actions: write
+    steps:
+      - name: Wait until five minutes after the last cycle started
         shell: bash
         env:
-          CYCLE_STARTED: ${{ steps.cycle.outputs.cycle_started_epoch }}
+          CYCLE_STARTED: ${{ needs.paper-cycle.outputs.cycle_started_epoch }}
         run: |
           set -Eeuo pipefail
           target=$((CYCLE_STARTED + 300))
@@ -225,7 +235,6 @@ jobs:
           fi
 
       - name: Dispatch the next automated cycle
-        if: success() && steps.preflight.outputs.ready == 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
