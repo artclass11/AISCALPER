@@ -9,6 +9,11 @@ on:
   # GitHub Actions minimum supported schedule interval: five minutes.
   schedule:
     - cron: "*/5 * * * *"
+    # Daily-report fallback triggers. GitHub can delay/drop frequent schedule
+    # events; these two UTC slots cover 16:12 America/New_York in both DST
+    # and standard time. record_daily_report() deduplicates by NY report date.
+    - cron: "12 20 * * 1-5"
+    - cron: "12 21 * * 1-5"
   workflow_dispatch:
 
 permissions:
