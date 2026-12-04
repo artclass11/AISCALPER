@@ -8,7 +8,7 @@ The repository must remain **public** to use standard GitHub-hosted runners with
 
 This is a sequence of short-lived GitHub Actions jobs, not a permanent server process. Each job starts, performs one Alpaca news/account/market cycle, writes the encrypted ledger to the GitHub Actions cache, waits until five minutes after the cycle began, dispatches the next job, and exits. New entries remain gated by Alpaca's US regular-session market clock. The hourly schedule is a recovery trigger, not the primary cadence.
 
-The repository Actions workflow grants only `contents: read` and `actions: write`. The latter is used solely to call GitHub's `workflow_dispatch` endpoint with the short-lived, repository-scoped `GITHUB_TOKEN`. GitHub documents that `workflow_dispatch` events can start runs when created with `GITHUB_TOKEN`. No personal access token or external scheduler is required.
+The trading job has only `contents: read`. A separate rescheduler job receives `actions: write` solely to call GitHub's `workflow_dispatch` endpoint with the short-lived, repository-scoped `GITHUB_TOKEN`. GitHub documents that `workflow_dispatch` events can start runs when created with `GITHUB_TOKEN`. No personal access token or external scheduler is required.
 
 GitHub can delay or drop scheduled events, and public-repository scheduled workflows can be automatically disabled after 60 days without repository activity. If a cycle fails, the self-dispatch chain stops rather than retrying aggressively; the hourly schedule is the fallback. This remains experimental automation, not an exchange-grade scheduler or a latency-sensitive production service.
 
