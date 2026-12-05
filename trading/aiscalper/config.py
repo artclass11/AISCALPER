@@ -21,6 +21,13 @@ RISK_FRACTION = 0.001  # At most 0.10% equity risk per position at the configure
 MAX_NEWS_AGE_HOURS = 24
 MIN_IMPACT_SCORE = 8
 
+# Independent price/volume discovery path for market movers.
+MOVER_TOP = 50
+MIN_MOVER_CHANGE_PCT = 1.5
+MAX_MOVER_CHANGE_PCT = 15.0
+MIN_MOVER_SCORE = 6
+MAX_VWAP_EXTENSION_PCT = 2.5
+
 MIN_PRICE = 5.0
 MIN_AVG_DOLLAR_VOLUME = 25_000_000.0
 MAX_SPREAD_FRACTION = 0.002
