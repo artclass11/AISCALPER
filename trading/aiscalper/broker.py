@@ -122,6 +122,47 @@ class AlpacaPaperClient:
         )
         return result.get("news", [])
 
+    def market_movers(self, top: int = 50) -> dict[str, Any]:
+        if not 1 <= top <= 50:
+            raise ValueError("Market-movers top must be between 1 and 50.")
+        return self.data_request(
+            "GET", "/v1beta1/screener/stocks/movers", {"top": top}
+        )
+
+    def most_actives(self, top: int = 50, by: str = "volume") -> dict[str, Any]:
+        if not 1 <= top <= 100 or by not in {"volume", "trades"}:
+            raise ValueError("Invalid most-active screener parameters.")
+        return self.data_request(
+            "GET", "/v1beta1/screener/stocks/most-actives",
+            {"top": top, "by": by},
+        )
+
+    def daily_bars_batch(
+        self, symbols: list[str], start: datetime, limit: int = 5000
+    ) -> dict[str, list[dict[str, Any]]]:
+        unique = list(dict.fromkeys(
+            str(symbol).strip().upper() for symbol in symbols if str(symbol).strip()
+        ))
+        output: dict[str, list[dict[str, Any]]] = {}
+        for offset in range(0, len(unique), 100):
+            batch = unique[offset:offset + 100]
+            result = self.data_request(
+                "GET",
+                "/v2/stocks/bars",
+                {
+                    "symbols": ",".join(batch),
+                    "timeframe": "1Day",
+                    "start": start.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+                    "limit": limit,
+                    "feed": "iex",
+                    "adjustment": "split",
+                    "sort": "asc",
+                },
+            )
+            for symbol, rows in (result.get("bars", {}) or {}).items():
+                output[symbol] = rows
+        return output
+
     def quote(self, symbol: str) -> dict[str, Any]:
         result = self.data_request(
             "GET", f"/v2/stocks/{symbol}/quotes/latest", {"feed": "iex"}
