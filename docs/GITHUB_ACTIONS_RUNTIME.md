@@ -52,7 +52,7 @@ The first run starts the automatic five-minute cycle chain. A scheduled recovery
 
 ## 3. Check results
 
-Each cycle appears under the workflow's Actions run history. Open a run and inspect the **One research and paper-trading cycle** step and the **AISCALPER cycle report** job summary. The logs show the number of news articles screened, qualifying catalysts, safety checks and broker response messages. The summary shows tracked paper positions, research events, Buffer queue status, and any returned Buffer post IDs.
+Each cycle appears under the workflow's Actions run history. Open a run and inspect the **One research and paper-trading cycle** step and the **AISCALPER cycle report** job summary. The logs show news catalysts, SIP market movers or IEX watchlist fallback candidates, individual signal rejection reasons, safety checks and broker response messages. The summary shows tracked paper positions, research events, Buffer queue status, and any returned Buffer post IDs.
 
 The Alpaca Paper Trading dashboard is the authoritative place to verify orders, fills, positions and account equity. Buffer's post list is the authoritative place to verify whether an item is queued, sent or errored; a post ID returned from the queue-creation call confirms acceptance only.
 
@@ -70,6 +70,6 @@ If the cache is missing or evicted, the engine starts with an empty ledger. It r
 
 ## Safety and strategy limitations
 
-This workflow runs the existing deterministic, rules-based research and paper-trading engine. It is not connected to a generative AI model and does not guarantee profits. A qualifying news event is not a probability of success. Alpaca trailing stops do not trigger outside regular market hours, so overnight protection cannot be assumed.
+This workflow runs the deterministic, rules-based market-momentum and news-catalyst paper-trading engine. It is not connected to a generative AI model and does not guarantee profits. A qualifying news event is not a probability of success. Alpaca trailing stops do not trigger outside regular market hours, so overnight protection cannot be assumed.
 
 Keep the account paper-only. Do not change the broker host to a live endpoint or store live credentials in Actions secrets.
