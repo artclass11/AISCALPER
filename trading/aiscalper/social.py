@@ -65,7 +65,9 @@ def build_trade_tweet(trade: dict[str, Any]) -> str:
             balance_fields.append(f"{label} ${float(value):,.2f}")
     balance_line = " | ".join(balance_fields)
     footer = "Paper account only. Not investment advice."
-    logic = f"Logic {score}/10: {category} | {headline}; VWAP/trend/volume confirmed."
+    source_type = str(trade.get("candidate_type", "news_catalyst"))
+    logic_label = "Momentum" if source_type == "market_mover" else "News"
+    logic = f"{logic_label} logic {score}/10: {category} | {headline}; VWAP/trend/volume confirmed."
     separator = chr(10)
     fixed_lines = [header, entry_exit, pnl_line]
     if balance_line:
@@ -99,7 +101,11 @@ def build_entry_tweet(trade: dict[str, Any]) -> str:
     protection_line = f"{TRAIL_PERCENT:.1f}% native trailing stop verified"
     footer = "Paper account only. Not investment advice."
     fixed = "\n".join((header, fill_line, protection_line, footer))
-    logic = f"News logic {score}/10 ({category}): {headline}"
+    source_type = str(trade.get("candidate_type", "news_catalyst"))
+    logic_label = "Momentum" if source_type == "market_mover" else "News"
+    move = trade.get("market_change_pct")
+    move_text = f" ({float(move):+.2f}% day move)" if move is not None else ""
+    logic = f"{logic_label} logic {score}/10 ({category}){move_text}: {headline}"
     logic = logic[:max(0, 280 - len(fixed) - 1)]
     result = "\n".join((header, fill_line, protection_line, logic, footer))
     return result[:280]
@@ -122,7 +128,7 @@ def build_daily_tweet(report: dict[str, Any]) -> str:
         f"AISCALPER PAPER JOURNAL | {report_date}",
         f"Equity ${equity:,.2f} | Cash ${cash:,.2f} | BP ${buying_power:,.2f}",
         f"Closed {closed} W{wins}/L{losses} | Gross P/L {_signed_money(realized)} | Open {open_positions} uP/L {_signed_money(unrealized)}",
-        "Logic: 2+ publishers + primary source; impact 8+; VWAP/trend/volume; 3% native trail.",
+        "Logic: market movers + news catalysts; liquidity/VWAP/trend/volume; 3% native trail.",
         "Paper only. Public strategy research, not advice.",
     ]
     text = "\n".join(lines)
@@ -134,7 +140,7 @@ def build_daily_tweet(report: dict[str, Any]) -> str:
         f"AISCALPER PAPER | {report_date}",
         f"Equity ${equity:,.2f} | Cash ${cash:,.2f} | BP ${buying_power:,.2f}",
         f"Closed {closed} W{wins}/L{losses} | Realized {_signed_money(realized)} | Open {open_positions} uP/L {_signed_money(unrealized)}",
-        "2+ news sources + primary; impact 8+; VWAP/trend/volume; 3% trail. Paper-only research.",
+        "Market movers + news catalysts; VWAP/trend/volume; 3% trail. Paper-only research.",
     ]
     compact = "\n".join(compact_lines)
     return compact[:280]
