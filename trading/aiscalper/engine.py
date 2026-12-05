@@ -27,11 +27,13 @@ from .config import (
     DAILY_REPORT_AFTER_HOUR_NY,
     DAILY_REPORT_AFTER_MINUTE_NY,
     MIN_IMPACT_SCORE,
+    MIN_MOVER_SCORE,
     STATE_PATH,
     STOP_PREFIX,
     TRAIL_PERCENT,
 )
 from .news import high_impact_candidates
+from .movers import fetch_market_mover_candidates
 from .signals import number, parse_time, size_position, technical_confirmation
 from .social import (
     publish_pending_closed_trades,
@@ -126,6 +128,7 @@ def record_research_candidates(
 
         event = {
             "event_id": event_id,
+            "candidate_type": candidate.get("candidate_type", "news_catalyst"),
             "symbol": candidate.get("symbol"),
             "direction": candidate.get("direction"),
             "category": candidate.get("category"),
@@ -471,6 +474,9 @@ def enter_trade(
         "headline": candidate["headline"],
         "impact_score": candidate["score"],
         "impact_category": candidate["category"],
+        "candidate_type": candidate.get("candidate_type", "news_catalyst"),
+        "market_change_pct": candidate.get("market_change_pct"),
+        "relative_volume": candidate.get("relative_volume"),
         "news_domains": candidate["news_domains"],
         "primary_sources": candidate["primary_sources"],
         "source_urls": candidate["source_urls"],
@@ -589,11 +595,11 @@ def run() -> int:
         # News discovery and event analysis run 24/7. The market-clock gate below
         # remains the hard boundary that prevents entries outside US regular hours.
         articles = client.news()
-        candidates = high_impact_candidates(articles)
-        record_research_candidates(state, candidates)
+        news_candidates = high_impact_candidates(articles)
+        record_research_candidates(state, news_candidates)
         LOG.info(
             "24/7 news scan: screened %s articles; %s corroborated high-impact candidates passed.",
-            len(articles), len(candidates),
+            len(articles), len(news_candidates),
         )
 
         if not clock.get("is_open"):
@@ -605,6 +611,16 @@ def run() -> int:
             publish_pending_daily_reports(state)
             LOG.info("US market closed. No orders will be queued. Next open: %s", clock.get("next_open"))
             return 0
+
+        # Price discovery is independent of news: discover both gainers and losers
+        # on every open-market cycle, including symbols with no qualifying headline.
+        mover_candidates = fetch_market_mover_candidates(client)
+        record_research_candidates(state, mover_candidates)
+        candidates = news_candidates + mover_candidates
+        LOG.info(
+            "Combined opportunity scan: %d news catalysts + %d market movers.",
+            len(news_candidates), len(mover_candidates),
+        )
 
         # Retry an already-recorded daily summary when Buffer had a retryable failure.
         publish_pending_daily_reports(state)
@@ -640,6 +656,15 @@ def run() -> int:
         position_symbols = {p.get("symbol") for p in positions}
         open_order_symbols = {o.get("symbol") for o in open_orders}
         processed = set(state["processed_events"])
+        seen_symbol_directions: set[tuple[str, str]] = set()
+        candidates = sorted(
+            candidates,
+            key=lambda row: (
+                number(row.get("score")),
+                abs(number(row.get("market_change_pct"))),
+            ),
+            reverse=True,
+        )
 
         if daily_entries >= MAX_DAILY_ENTRIES:
             LOG.info("Daily entry cap reached (%s/%s).", daily_entries, MAX_DAILY_ENTRIES)
@@ -654,13 +679,23 @@ def run() -> int:
             }
             if daily_entries >= MAX_DAILY_ENTRIES or len(occupied) >= MAX_CONCURRENT_POSITIONS:
                 break
-            if candidate["score"] < MIN_IMPACT_SCORE:
+            candidate_type = candidate.get("candidate_type", "news_catalyst")
+            score_floor = MIN_MOVER_SCORE if candidate_type == "market_mover" else MIN_IMPACT_SCORE
+            if candidate["score"] < score_floor:
+                LOG.info(
+                    "Skip %s: %s score %s is below its %s threshold.",
+                    candidate.get("symbol"), candidate_type, candidate.get("score"), score_floor,
+                )
                 continue
             if candidate["event_id"] in processed:
                 continue
             symbol = candidate["symbol"]
             if symbol in occupied or symbol in open_order_symbols:
                 continue
+            direction_key = (symbol, candidate["direction"])
+            if direction_key in seen_symbol_directions:
+                continue
+            seen_symbol_directions.add(direction_key)
 
             signal = technical_confirmation(client, symbol, candidate["direction"])
             if not signal:
