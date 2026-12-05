@@ -1,14 +1,14 @@
 # AISCALPER — continuous paper-trading research agent
 
-AISCALPER continuously discovers market-moving news and records catalyst analysis for US-listed stocks and ETFs. The default free mode runs one cycle on a standard GitHub-hosted runner every five minutes. It can also run continuously in Docker on an always-on Linux host, but no VPS is required for cloud mode.
+AISCALPER continuously discovers US-stock opportunities through two independent paths: daily market gainers/losers and most-active stocks, plus corroborated market-moving news. It is designed to catch strong long momentum and confirmed downside momentum even when a stock has no qualifying headline. The default free mode runs one cycle on a standard GitHub-hosted runner every five minutes. It can also run continuously in Docker on an always-on Linux host, but no VPS is required for cloud mode.
 
 > **Hard safety boundary:** the broker trading URL is fixed in source to `https://paper-api.alpaca.markets`. This repository has no live endpoint setting or live-trading switch. Do not change that boundary without a separate security, regulatory and operational review.
 
 ## How the agent analyses events
 
-The current engine is deterministic and rules-based, not a connected LLM. A qualifying event must be directional, published within the last 24 hours, score at least 8/10 under the event rules, be corroborated by at least two recognized independent news publishers, and include a linked primary source. Rumours, ambiguous headlines, mixed catalysts and unsupported event types are rejected.
+The momentum and news engines are deterministic and rules-based, not connected generative AI. The news path remains strict: a directional catalyst must be recent, score at least 8/10, be corroborated by at least two recognized independent publishers, and include a linked primary source. Separately, the market-mover path scans ranked gainers and losers (minimum 1.5% daily move, maximum 15%) and top-volume stocks. It can trade a confirmed momentum move without a news article. When Alpaca's SIP screener is unavailable to the account, it falls back to a curated liquid watchlist using free IEX daily bars; that fallback is not a full-market scanner.
 
-Before entry, the agent checks fresh IEX quotes, bid/ask spread, average daily dollar volume, volume expansion, intraday VWAP and short-term trend. The asset must be active and tradable. Short entries require Alpaca to confirm the asset is shortable and easy-to-borrow. Entries are DAY limit orders and are not chased after the bounded fill wait.
+Before entry, both paths must pass fresh IEX quotes, bid/ask spread, completed-day average dollar volume, recent volume expansion, intraday VWAP and short-term trend. The strategy also avoids entries more than 2.5% away from session VWAP to reduce late chasing. The asset must be active and tradable. Short entries require Alpaca to confirm the asset is shortable and easy-to-borrow. Entries are DAY limit orders and are not chased after the bounded fill wait.
 
 A deduplicated catalyst journal is stored in the encrypted ledger. It records the symbol, direction, event category, rules-based impact score, headline, publication time, first/last observation times, observation count, publishers and primary-source URLs.
 
