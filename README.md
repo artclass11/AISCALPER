@@ -1,4 +1,4 @@
-# AISCALPER — News Research & Paper Trading
+# AISCALPER — Market Momentum & News Paper Trading
 
 A GitHub-hosted market-news research agent with rules-based analysis and Alpaca paper-trading execution.
 
@@ -24,7 +24,7 @@ The source ZIP contains project files, not a prebuilt installer. Trading is simu
 
 **Free GitHub-hosted news-research and paper-trading agent for US stocks and ETFs.**
 
-AISCALPER discovers market-moving news and records deduplicated catalyst analysis. Each scheduled cycle combines independent publisher corroboration and linked primary sources with live quote, liquidity, VWAP, trend and volume checks before considering a paper entry.
+AISCALPER discovers opportunities through two independent paths: Alpaca's ranked market gainers/losers and most-active stocks, plus deduplicated, corroborated news catalysts. Every candidate must pass live quote, liquidity, VWAP, trend, volume and account-risk checks before a paper entry.
 
 ## Free GitHub runtime
 
@@ -39,12 +39,12 @@ Setup instructions: [Free GitHub Actions runtime](docs/GITHUB_ACTIONS_RUNTIME.md
 - **Paper trading only.** The broker endpoint is hard-coded to Alpaca Paper Trading; no live endpoint or live switch exists.
 - Maximum **4 submitted entries per New York trading day** and **4 concurrent positions**. There is no minimum trade quota.
 - Maximum USD 2,000 position notional and planned risk capped at 0.10% of account equity per position using the configured 3% trailing distance.
-- A qualifying news event needs two independent recognized publishers, a linked primary source and a rules-based impact score of at least 8/10.
+- News entries require two independent recognized publishers, a linked primary source and a rules-based impact score of at least 8/10. Market-mover entries do not require news but must pass independent price/volume confirmation.
 - Entries are gated by Alpaca's regular-session market clock. Every confirmed fill must have a verified broker-managed trailing stop.
 
 ## Research and diagnostics
 
-The classifier is deterministic and rules-based, not a connected generative-AI model. Each cycle scans the configured Alpaca news feed and records new candidates in the encrypted ledger. In cloud mode, inspect each job's logs in GitHub Actions and use the Alpaca Paper Trading dashboard to verify orders, fills and positions.
+The classifiers are deterministic and rules-based, not a connected generative-AI model. Each open-market cycle scans ranked gainers/losers and most-actives through Alpaca's SIP screener when entitled; otherwise it falls back to a curated liquid-symbol watchlist using free IEX daily bars. The fallback is not whole-market coverage. Each cycle also scans the configured Alpaca news feed and records new candidates in the encrypted ledger. In cloud mode, inspect each job's logs in GitHub Actions and use the Alpaca Paper Trading dashboard to verify orders, fills and positions.
 
 The Docker daemon and localhost health endpoints remain available for anyone who later chooses a VPS, but they are not needed for the free GitHub Actions mode.
 
